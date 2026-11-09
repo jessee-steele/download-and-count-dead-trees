@@ -1,0 +1,38 @@
+{
+  "permissions": {
+    "defaultMode": "default",
+    "additionalDirectories": ["/scratch/rxv7nr"],
+    "allow": [
+      "Bash(squeue *)",
+      "Bash(sacct *)",
+      "Bash(sinfo *)",
+      "Bash(seff *)",
+      "Bash(module *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(python -m py_compile *)"
+    ],
+    "ask": [
+      "Bash(sbatch *)",
+      "Bash(scancel *)",
+      "Bash(mv *)",
+      "Bash(rm *)",
+      "Bash(git push *)",
+      "Bash(pip install *)",
+      "Bash(conda install *)"
+    ],
+    "deny": [
+      "Bash(rm -rf *)",
+      "Bash(git push --force *)",
+      "Bash(git reset --hard *)",
+      "Read(~/.ssh/**)",
+      "Read(~/.netrc)",
+      "Read(~/.aws/**)",
+      "Read(**/.env)",
+      "Read(**/*token*)",
+      "Read(**/*secret*)"
+    ]
+  }
+}
