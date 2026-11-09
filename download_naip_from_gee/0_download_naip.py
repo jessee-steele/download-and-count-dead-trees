@@ -138,6 +138,7 @@ for i, batch in enumerate(batches, 1):
         print(f"✅ Batch {i} done ({completed}/{len(to_download)} total)", flush=True)
     else:
         print(f"❌ Batch {i} failed after retries.", flush=True)
+        log_failed(batch)
 
 print("\n🎯 Download job finished.", flush=True)
 print(f"Downloaded or verified {completed} of {len(to_download)} images.", flush=True)

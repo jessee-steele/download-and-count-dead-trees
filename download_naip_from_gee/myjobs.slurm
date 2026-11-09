@@ -6,7 +6,7 @@
 #SBATCH --ntasks=1               # one process per job
 #SBATCH --cpus-per-task=16        # threads used by geemap
 #SBATCH --mem=32G
-#SBATCH --partition=gpu
+#SBATCH --partition=standard
 #SBATCH --mail-user=rxv7nr@virginia.edu
 #SBATCH --mail-type=BEGIN,END,FAIL
 #SBATCH --constraint=rivanna
