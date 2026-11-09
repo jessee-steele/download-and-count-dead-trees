@@ -1,0 +1,155 @@
+"""
+Shared helpers for the state-year NAIP pipeline (steps 1-3).
+
+Directory layout for one state-year (root defaults to /scratch/rxv7nr/naip):
+    <root>/<ST>_<YEAR>/
+        manifest.csv          every NAIP tile intersecting the state that year, with forest stats
+        manifest_meta.txt     parameters used to build the manifest
+        tiles/<system_index>.tif        validated downloads only (renamed into place after validation)
+        tiles/<system_index>.part.tif   in-progress download (never treated as done)
+        ledger/chunk_<NNNNN>.csv        append-only status rows, one file per array task
+        status.csv / failed_tiles.txt   written by the verify step
+"""
+
+import csv
+import os
+from datetime import datetime, timezone
+
+import numpy as np
+
+# ---- Earth Engine ----------------------------------------------------------
+SERVICE_ACCOUNT = "hpc-access@naip-dead-trees.iam.gserviceaccount.com"
+EE_PROJECT = "naip-dead-trees"
+DEFAULT_KEY_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "keys", "naip-dead-trees-aa5ecf5f7939.json",
+)
+
+NAIP_COLLECTION = "USDA/NAIP/DOQQ"
+STATES_COLLECTION = "TIGER/2018/States"
+# Original (non-annual) NLCD, 2008 epoch. CONUS only.
+NLCD_IMAGE = "USGS/NLCD_RELEASES/2019_REL/NLCD/2008"
+NLCD_BAND = "landcover"
+# 41 deciduous, 42 evergreen, 43 mixed forest, 90 woody wetlands
+FOREST_CLASSES = [41, 42, 43, 90]
+NON_CONUS = {"AK", "HI", "PR", "VI", "GU", "AS", "MP"}
+
+DEFAULT_ROOT = "/scratch/rxv7nr/naip"
+
+
+def init_ee(key_path=DEFAULT_KEY_PATH):
+    import ee
+    credentials = ee.ServiceAccountCredentials(SERVICE_ACCOUNT, key_path)
+    ee.Initialize(credentials, project=EE_PROJECT)
+    return ee
+
+
+# ---- Paths -----------------------------------------------------------------
+def state_year_dir(root, state, year):
+    return os.path.join(root, f"{state.upper()}_{int(year)}")
+
+
+def paths(root, state, year):
+    base = state_year_dir(root, state, year)
+    return {
+        "base": base,
+        "manifest": os.path.join(base, "manifest.csv"),
+        "meta": os.path.join(base, "manifest_meta.txt"),
+        "tiles": os.path.join(base, "tiles"),
+        "ledger": os.path.join(base, "ledger"),
+        "status": os.path.join(base, "status.csv"),
+        "failed": os.path.join(base, "failed_tiles.txt"),
+    }
+
+
+def tile_path(tiles_dir, system_index):
+    return os.path.join(tiles_dir, f"{system_index}.tif")
+
+
+def part_path(tiles_dir, system_index):
+    return os.path.join(tiles_dir, f"{system_index}.part.tif")
+
+
+def quarter_quad_id(system_index):
+    """'m_3910661_sw_13_1_20150911' -> 'm_3910661_sw' (the fixed DOQQ footprint)."""
+    return "_".join(str(system_index).split("_")[:3])
+
+
+def now_utc():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ---- Download list ---------------------------------------------------------
+def load_download_list(manifest_csv):
+    """Tiles marked for download, in a stable order so chunk N always means the same tiles."""
+    import pandas as pd
+    df = pd.read_csv(manifest_csv, dtype={"system_index": str, "tile_id": str})
+    df = df[df["download"].astype(str).str.lower() == "true"]
+    return df.sort_values("system_index").reset_index(drop=True)
+
+
+# ---- Ledger ----------------------------------------------------------------
+LEDGER_FIELDS = [
+    "time", "tile_id", "system_index", "status", "attempts",
+    "bytes", "bands", "width", "height", "nodata_frac_max", "message",
+]
+
+
+def append_ledger(ledger_csv, row):
+    new = not os.path.exists(ledger_csv)
+    with open(ledger_csv, "a", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=LEDGER_FIELDS)
+        if new:
+            w.writeheader()
+        w.writerow({k: row.get(k, "") for k in LEDGER_FIELDS})
+        f.flush()
+        os.fsync(f.fileno())
+
+
+# ---- Validation ------------------------------------------------------------
+NODATA_FRAC_THRESHOLD = 0.03   # a band with >3% NoData while another band is valid -> bad
+UNIFORM_TOLERANCE = 0.02       # band NoData fractions within 2% of each other -> consistent
+EMPTY_THRESHOLD = 0.99         # >=99% NoData in every band -> empty tile
+
+
+def validate_tif(path, expected_scale=None):
+    """
+    Open a downloaded GeoTIFF and check it is usable.
+    Returns (ok: bool, info: dict). info always has a 'message'.
+    """
+    import rasterio
+    info = {"bytes": "", "bands": "", "width": "", "height": "", "nodata_frac_max": "", "message": ""}
+    try:
+        info["bytes"] = os.path.getsize(path)
+        with rasterio.open(path) as src:
+            info["bands"], info["width"], info["height"] = src.count, src.width, src.height
+            if src.count not in (3, 4):
+                info["message"] = f"unexpected band count {src.count}"
+                return False, info
+            if src.dtypes[0] != "uint8":
+                info["message"] = f"unexpected dtype {src.dtypes[0]}"
+                return False, info
+            if expected_scale is not None:
+                res = abs(src.transform.a)
+                if abs(res - expected_scale) > 0.01 * expected_scale:
+                    info["message"] = f"pixel size {res:.3f} m, expected {expected_scale} m"
+                    return False, info
+            fracs = []
+            for b in range(1, src.count + 1):
+                m = src.read_masks(b)
+                fracs.append(1.0 - np.count_nonzero(m) / m.size)
+    except Exception as e:  # unreadable / truncated
+        info["message"] = f"unreadable: {type(e).__name__}: {e}"
+        return False, info
+
+    info["nodata_frac_max"] = round(max(fracs), 5)
+    if min(fracs) >= EMPTY_THRESHOLD:
+        info["message"] = "empty: all bands NoData"
+        return False, info
+    if (max(fracs) - min(fracs)) >= UNIFORM_TOLERANCE and \
+            any(f > NODATA_FRAC_THRESHOLD for f in fracs) and \
+            any(f <= NODATA_FRAC_THRESHOLD for f in fracs):
+        info["message"] = "inconsistent NoData across bands: " + ",".join(f"{f:.3f}" for f in fracs)
+        return False, info
+    info["message"] = "ok"
+    return True, info

@@ -25,3 +25,6 @@ env_naip/
 *.out
 *.err
 .DS_Store
+
+# pipeline python environment
+envs/
