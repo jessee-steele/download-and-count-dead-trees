@@ -3,7 +3,8 @@
 Step 1 - Build the tile manifest for one state-year.
 
 Lists every NAIP DOQQ image intersecting the state in the given year, keeps one
-image per quarter-quad (latest acquisition), and measures NLCD 2008 forest
+image per quarter-quad (the flight closest to peak growing season, July 15),
+and measures NLCD 2008 forest
 (classes 41/42/43/90) inside each image footprint. A tile is marked for download
 if its footprint overlaps at least one NLCD forest pixel.
 
@@ -21,6 +22,10 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import naip_common as nc  # noqa: E402
+
+# Peak growing season (MM-DD). Where a quarter-quad was flown more than once in the
+# year, the flight closest to this date is kept.
+PEAK_GROWING_SEASON = "07-15"
 
 
 def get_args():
@@ -83,9 +88,17 @@ def main():
     df["acq_date"] = pd.to_datetime(df["time_start"], unit="ms", utc=True).dt.date.astype(str)
     print(f"  {len(df)} images, {df['tile_id'].nunique()} unique quarter-quads", flush=True)
 
-    # One image per quarter-quad: keep the latest acquisition. Duplicates come from
-    # re-flights or a neighbouring state's flight covering a border quarter-quad.
-    df = df.sort_values(["tile_id", "time_start"], ascending=[True, False])
+    # One image per quarter-quad. Duplicates come from re-flights or a neighbouring
+    # state's flight covering a border quarter-quad.
+    # Rule (from the project lead): "We want to choose whichever flight is closest to
+    # peak growing season. Let's say that peak growing season is July 15th. Whichever
+    # flight is closer to that date should be chosen."
+    # Distance is in days from July 15 of the image's own year (before or after both
+    # count). Exact ties go to the later acquisition so the choice is deterministic.
+    acq = pd.to_datetime(df["time_start"], unit="ms", utc=True).dt.tz_localize(None).dt.normalize()
+    peak = pd.to_datetime(acq.dt.year.astype(str) + f"-{PEAK_GROWING_SEASON}")
+    df["days_from_peak"] = (acq - peak).dt.days.abs()
+    df = df.sort_values(["tile_id", "days_from_peak", "time_start"], ascending=[True, True, False])
     df["note"] = ""
     dup = df.duplicated("tile_id", keep="first")
     df.loc[dup, "note"] = "duplicate_quarter_quad"
@@ -123,7 +136,7 @@ def main():
     df["download"] = (~dup) & (df["forest_px"] > 0)
     df.loc[~dup & (df["forest_px"] <= 0), "note"] = "no_forest"
 
-    cols = ["tile_id", "system_index", "acq_date", "forest_px", "forest_frac", "download", "note"]
+    cols = ["tile_id", "system_index", "acq_date", "days_from_peak", "forest_px", "forest_frac", "download", "note"]
     tmp = p["manifest"] + ".tmp"
     df.sort_values("system_index")[cols].to_csv(tmp, index=False)
     os.replace(tmp, p["manifest"])
@@ -133,7 +146,7 @@ def main():
         f.write(f"created_utc: {nc.now_utc()}\nstate: {state}\nyear: {a.year}\n"
                 f"naip_collection: {nc.NAIP_COLLECTION}\nnlcd_image: {nc.NLCD_IMAGE}\n"
                 f"forest_classes: {nc.FOREST_CLASSES}\nrule: footprint overlaps >= 1 forest pixel\n"
-                f"dedupe: one image per quarter-quad, latest acquisition\n"
+                f"dedupe: one image per quarter-quad, closest to peak growing season ({PEAK_GROWING_SEASON}); ties -> later\n"
                 f"images: {len(df)}\nquarter_quads: {int((~dup).sum())}\n"
                 f"no_forest: {int((df['note'] == 'no_forest').sum())}\n"
                 f"to_download: {n_dl}\n")
