@@ -1,0 +1,27 @@
+# data and model outputs
+*.tif
+*.tiff
+*.gpkg
+*.parquet
+*.npy
+*.pt
+*.pth
+*.ckpt
+# job logs
+slurm-*.out
+*.log
+# python and env
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.env
+# credentials
+keys/
+*.json
+# virtual environments
+env/
+env_naip/
+# more job logs
+*.out
+*.err
+.DS_Store

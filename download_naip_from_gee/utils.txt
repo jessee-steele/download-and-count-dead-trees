@@ -1,0 +1,21 @@
+# Check download status
+cd /scratch/rxv7nr/NAIP_0.6m #edited
+
+find . -mindepth 1 -maxdepth 1 -type d -exec sh -c '
+  for dir; do
+    count=$(find "$dir" -type f | wc -l)
+    printf "%s:\t%s\n" "$dir" "$count"
+  done
+' sh {} +
+
+
+
+# Delete most recent images
+for d in */; do
+  # GNU-compatible stat syntax
+  recent_file=$(find "$d" -type f -exec stat -c "%Y %n" {} + | sort -nr | head -1 | cut -d' ' -f2-)
+  if [ -n "$recent_file" ] && [ -f "$recent_file" ]; then
+    echo "Deleting: $recent_file"
+    rm "$recent_file"
+  fi
+done
