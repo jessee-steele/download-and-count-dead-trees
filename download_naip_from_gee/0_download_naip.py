@@ -23,6 +23,9 @@ parser.add_argument("--roi", type=str, required=True, help="name of the region o
 #parser.add_argument("--max_requests", type=int, default=, help="Max concurrent EE download requests (1–2 recommended)") #theoretically up to 40. Try 3 next.
 #parser.add_argument("--max_cpus", type=int, default=3, help="Max CPUs for EE tasks (keep low to avoid throttling)")
 parser.add_argument("--max_retries", type=int, default=8, help="Max retry attempts per batch")
+parser.add_argument("--key_path",
+                    default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "keys", "naip-dead-trees-aa5ecf5f7939.json"),
+                    help="Service-account key JSON (default: keys/ next to this script)")
 args = parser.parse_args()
 
 state_id = args.state
@@ -32,7 +35,7 @@ roi = args.roi
 
 # === [2] Authenticate & initialize ===
 service_account = 'hpc-access@naip-dead-trees.iam.gserviceaccount.com' #changed "ghost-forest-us" to my project ID, "naip-dead-trees"
-key_path = '/home/rxv7nr/download_naip_from_gee/keys/naip-dead-trees-aa5ecf5f7939.json' #created a key on Google Cloud for this project; downloaded it as a .json file; changed netID to mine; moved the keys folder into "download_naip_from_gee".
+key_path = args.key_path # service-account key created in Google Cloud; lives in download_naip_from_gee/keys/ (gitignored)
 credentials = ee.ServiceAccountCredentials(service_account, key_path)
 ee.Initialize(credentials, project='naip-dead-trees') #changed to my Project ID, found in Google Cloud
 

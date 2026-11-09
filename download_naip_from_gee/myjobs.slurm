@@ -17,7 +17,7 @@
 # Environment setup
 # ----------------------------
 
-cd ~/download_naip_from_gee
+cd ~/download-and-count-dead-trees/download_naip_from_gee
 source env/bin/activate
 
 # Define states and years (aligning with your 1_batch_download_naip.sh)

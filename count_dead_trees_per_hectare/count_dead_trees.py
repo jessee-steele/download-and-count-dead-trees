@@ -15,7 +15,7 @@ from rasterio.vrt import WarpedVRT
 input_dir = "/scratch/rxv7nr/heatmap_0.6m"
 gpkg_files = []
 
-with rasterio.open("/home/rxv7nr/count_dead_trees_per_hectare/co_forest_mask_100m.tif") as src:
+with rasterio.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "co_forest_mask_100m.tif")) as src:
     mask_naip = src.read(1).astype(bool)
 
 # Find all of the geopackage files in the directory

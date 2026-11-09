@@ -49,7 +49,7 @@ gpkg_files = [
 print(f"✅Found {len(gpkg_files)} geopackages.", flush=True)
 
 #Define the extent of the raster file using the mask.
-with rasterio.open("/home/rxv7nr/count_dead_trees_per_hectare/co_forest_mask_100m.tif") as src:
+with rasterio.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "co_forest_mask_100m.tif")) as src:
     mask_naip = src.read(1).astype(bool) #also, import raster
     #bounds = src.bounds  # returns left, bottom, right, top
     #minx, miny, maxx, maxy = bounds.left, bounds.bottom, bounds.right, bounds.top

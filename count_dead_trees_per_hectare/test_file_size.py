@@ -1,7 +1,8 @@
+import os
 import rasterio
 import geopandas as gpd
 
-with rasterio.open("/home/rxv7nr/count_dead_trees_per_hectare/co_forest_mask_100m.tif") as src:
+with rasterio.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "co_forest_mask_100m.tif")) as src:
     print("CRS:", src.crs)
     print("Width, Height:", src.width, src.height)
     print("Pixel size:", src.transform.a, src.transform.e)
@@ -19,7 +20,7 @@ with rasterio.open("/home/rxv7nr/count_dead_trees_per_hectare/co_forest_mask_100
 
 
 # load Colorado boundary in any known geographic CRS (e.g., EPSG:4269 or EPSG:4326)
-co = gpd.read_file("/home/rxv7nr/count_dead_trees_per_hectare/Colorado_State_Boundary.shp")
+co = gpd.read_file(os.path.join(os.path.dirname(os.path.abspath(__file__)), "Colorado_State_Boundary.shp"))
 
 # reproject to EPSG:5070 (NAD83 / Conus Albers)
 co_5070 = co.to_crs("EPSG:5070")

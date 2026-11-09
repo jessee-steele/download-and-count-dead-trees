@@ -19,7 +19,7 @@
 
 # activate from another environment in Rivanna
 # source env/bin/activate
-# Then, cd ~/count_dead_trees_per_hectare/
+cd ~/download-and-count-dead-trees/count_dead_trees_per_hectare
 
 # ===============================
 # Parallelize Counting Trees per Hectare
