@@ -1,5 +1,6 @@
 # Shared settings for the NAIP state-year pipeline. Sourced by submit.sh and jobs/*.sbatch.
-# Edit here, not in the individual scripts.
+# Edit here, not in the individual scripts. Values written ${VAR:-default} can be
+# overridden for one command, e.g.  MAX_CONCURRENT=8 ./submit.sh download CO 2021
 
 PIPELINE_DIR="$HOME/download-and-count-dead-trees/download_naip_from_gee/pipeline"
 
@@ -24,8 +25,8 @@ PYTHON="$ENV_DIR/bin/python"
 # Downloads
 SCALE=1                        # output pixel size (m)
 RESAMPLING="bilinear"
-CHUNK_SIZE=40                  # tiles per array task
-MAX_CONCURRENT=4               # tiles downloading at once (array tasks running at once)
+CHUNK_SIZE=${CHUNK_SIZE:-40}                  # tiles per array task
+MAX_CONCURRENT=${MAX_CONCURRENT:-4}               # tiles downloading at once (array tasks running at once)
 
 # Earth Engine request budget. Project limits (checked 2026-11-09 via the Cloud quota API
 # and the Earth Engine usage docs): 40 concurrent interactive requests per project,
@@ -33,4 +34,4 @@ MAX_CONCURRENT=4               # tiles downloading at once (array tasks running 
 # Each array task gets EE_MAX_REQUESTS / MAX_CONCURRENT concurrent requests, so the
 # total stays under the project limit whatever MAX_CONCURRENT is. 36 leaves headroom
 # for a manifest or status query running at the same time.
-EE_MAX_REQUESTS=36
+EE_MAX_REQUESTS=${EE_MAX_REQUESTS:-36}
