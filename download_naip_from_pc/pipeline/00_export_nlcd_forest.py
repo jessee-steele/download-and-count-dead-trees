@@ -61,7 +61,12 @@ def main():
         if states.size().getInfo() != 1:
             print(f"{st}: not found in TIGER/2018/States; skipped", flush=True)
             continue
-        region = states.geometry().buffer(BUFFER_M).bounds()
+        # Compute the buffered bounding box once and pass plain coordinates. Passing the
+        # buffer expression itself made Earth Engine recompute a buffer of the full state
+        # outline for every download piece (~48 s/piece for Idaho vs ~1 s).
+        bbox = (states.geometry().bounds(maxError=100)
+                .buffer(BUFFER_M, maxError=100).bounds(maxError=100).getInfo())
+        region = ee.Geometry.Polygon(bbox["coordinates"], proj="EPSG:4326", geodesic=False)
         tmp = out + ".part.tif"
         print(f"{st}: exporting NLCD 2008 forest mask -> {out}", flush=True)
         geemap.download_ee_image(forest, filename=tmp, region=region, crs=crs,
