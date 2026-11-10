@@ -42,6 +42,18 @@ def parse_eecu(text):
     return total
 
 
+def fetch_profiles(ee, ids, tries=8):
+    """Profiles are saved asynchronously; 'Profile not found' right after a request is normal."""
+    get_profiles = ee.ApiFunction.lookup("Profile.getProfiles").call
+    for attempt in range(1, tries + 1):
+        try:
+            return get_profiles(ids=ids).getInfo()
+        except Exception as e:
+            if attempt == tries:
+                raise
+            time.sleep(5 * attempt)
+
+
 def probe(ee, sid, scale, pieces):
     img = ee.Image(f"{nc.NAIP_COLLECTION}/{sid}")
     proj = img.select(0).projection().getInfo()
@@ -54,9 +66,9 @@ def probe(ee, sid, scale, pieces):
     expr = img.resample("bilinear").toUint8()
     # pieces spread over the interior of the tile
     offs = [((i + 1) / (pieces + 1)) for i in range(pieces)]
-    buf = io.StringIO()
+    ids = []
     t0 = time.time()
-    with ee.profilePrinting(destination=buf):
+    with ee.data.profiling(ids.append):
         for f in offs:
             ox, oy = f * (w_m - PIECE * scale), f * (h_m - PIECE * scale)
             ee.data.computePixels({
@@ -69,10 +81,11 @@ def probe(ee, sid, scale, pieces):
                     "crsCode": proj["crs"],
                 },
             })
-    secs = (time.time() - t0) / pieces          # wall seconds per piece request (includes profile fetch)
-    eecu = parse_eecu(buf.getvalue())
+    secs = (time.time() - t0) / pieces          # wall seconds per piece request
+    text = fetch_profiles(ee, ids)
+    eecu = parse_eecu(text)
     per_px = eecu / (pieces * PIECE * PIECE)
-    return native, eecu, per_px * full_px, full_px, secs, buf.getvalue()
+    return native, eecu, per_px * full_px, full_px, secs, text
 
 
 def main():
@@ -86,7 +99,11 @@ def main():
     ee = nc.init_ee(a.key_path)
     print(f"{'state-year':<10} {'native':>7} {'probe EECU-s':>12} {'EECU-s/tile':>12} {'s/piece':>8}  tile")
     for st, yr, sid in a.tile:
-        native, eecu, per_tile, full_px, secs, text = probe(ee, sid, a.scale, a.pieces)
+        try:
+            native, eecu, per_tile, full_px, secs, text = probe(ee, sid, a.scale, a.pieces)
+        except Exception as e:
+            print(f"{st}_{yr:<7} probe failed: {type(e).__name__}: {str(e)[:150]}  {sid}", flush=True)
+            continue
         print(f"{st}_{yr:<7} {native:>6.2f}m {eecu:>12.2f} {per_tile:>12.1f} {secs:>8.2f}  {sid}", flush=True)
         if a.show_profile:
             print(text)
