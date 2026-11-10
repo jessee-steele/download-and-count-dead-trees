@@ -35,7 +35,10 @@ def get_args():
     p.add_argument("--scale", type=float, default=1.0, help="Output pixel size in metres")
     p.add_argument("--resampling", default="bilinear", choices=["near", "bilinear", "bicubic", "average"])
     p.add_argument("--max_retries", type=int, default=6)
-    p.add_argument("--threads", type=int, default=None, help="geemap tile threads per image")
+    p.add_argument("--max_requests", type=int, default=None,
+                   help="Max concurrent Earth Engine requests for this task (geedim default 32). "
+                        "submit.sh sets it so all tasks together stay under the project limit.")
+    p.add_argument("--threads", type=int, default=None, help=argparse.SUPPRESS)  # deprecated no-op; kept so older job scripts still run
     return p.parse_args()
 
 
@@ -81,9 +84,9 @@ def main():
             if os.path.exists(part):
                 os.remove(part)  # stale partial from this pipeline
             try:
+                extra = {"max_requests": a.max_requests} if a.max_requests else {}
                 geemap.download_ee_image(image, filename=part, region=image.geometry(), scale=a.scale,
-                                         resampling=a.resampling, dtype="uint8", overwrite=True,
-                                         num_threads=a.threads)
+                                         resampling=a.resampling, dtype="uint8", overwrite=True, **extra)
                 if not os.path.exists(part):
                     raise RuntimeError("download returned without writing a file")
                 ok, info = nc.validate_tif(part, expected_scale=a.scale)

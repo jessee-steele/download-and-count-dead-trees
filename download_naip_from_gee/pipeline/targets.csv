@@ -1,0 +1,6 @@
+# State-years to process with:  ./submit.sh run
+# One "STATE,YEAR" per line; '#' starts a comment. Check which years exist first:
+#   ./submit.sh years CO
+# Pick years with no notes (full RGBN flights of that state).
+state,year
+CO,2021
