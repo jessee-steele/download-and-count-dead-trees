@@ -96,7 +96,9 @@ read_targets() {  # prints unique "ST YEAR" lines; returns 1 if any line is malf
   local f=$1 line st yr ln=0 bad=0 out=""
   [ -f "$f" ] || { echo "Targets file not found: $f" >&2; return 1; }
   while IFS= read -r line || [ -n "$line" ]; do
-    ln=$((ln + 1)); line=${line%%#*}; line=$(tr ',' ' ' <<<"$line" | xargs)
+    # Tolerate spreadsheet exports: Windows line endings, quotes, trailing commas.
+    ln=$((ln + 1)); line=${line//$'\r'/}; line=${line//\"/}; line=${line%%#*}
+    line=$(tr ',' ' ' <<<"$line" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
     [ -z "$line" ] && continue
     read -r st yr _ <<<"$line"; st=${st^^}
     [ "$st" = "STATE" ] && continue

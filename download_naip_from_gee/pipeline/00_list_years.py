@@ -13,6 +13,7 @@ before the manifest's one-per-quarter-quad and forest filtering).
 import argparse
 import os
 import sys
+from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import naip_common as nc  # noqa: E402
@@ -22,11 +23,14 @@ def years_for_state(ee, state):
     states = ee.FeatureCollection(nc.STATES_COLLECTION).filter(ee.Filter.eq("STUSPS", state))
     geom = states.geometry()
     coll = ee.ImageCollection(nc.NAIP_COLLECTION).filterBounds(geom)
-    years = (coll.aggregate_array("system:time_start")
-             .map(lambda t: ee.Date(t).get("year")).distinct().sort())
+    if states.size().getInfo() == 0:
+        return {"found": 0, "years": []}
+    # One small query per year: a single query over every year can exceed
+    # Earth Engine's per-request memory limit for large states.
+    times = coll.aggregate_array("system:time_start").getInfo()
+    years = sorted({datetime.fromtimestamp(t / 1000, timezone.utc).year for t in times})
 
     def summarize(y):
-        y = ee.Number(y)
         start = ee.Date.fromYMD(y, 1, 1)
         sub = coll.filterDate(start, start.advance(1, "year"))
         first = ee.Image(sub.first())
@@ -39,7 +43,12 @@ def years_for_state(ee, state):
             "last": ee.Date(sub.aggregate_max("system:time_start")).format("YYYY-MM-dd"),
         })
 
-    return ee.Dictionary({"found": states.size(), "years": years.map(summarize)}).getInfo()
+    out = []
+    for y in years:
+        r = summarize(y).getInfo()
+        if r["images"]:
+            out.append(r)
+    return {"found": 1, "years": out}
 
 
 def main():
