@@ -5,7 +5,8 @@ Step 2 (PC) - Download one chunk of a state-year manifest (one SLURM array task)
 Chunk N = rows [N*chunk_size, (N+1)*chunk_size) of the manifest's download list,
 sorted by system_index. Each tile is:
   1. skipped if tiles/<system_index>.tif already exists (only validated files get that name);
-  2. downloaded at native resolution from Planetary Computer (signed URL) to tiles/_native/;
+  2. downloaded at native resolution from Planetary Computer (signed URL, parallel
+     byte ranges) to tiles/_native/;
   3. resampled on this node to --scale m (same CRS, grid anchored at the image's
      top-left corner) into tiles/<system_index>.part.tif;
   4. validated (readable, 3-4 uint8 bands, expected pixel size, consistent NoData);
@@ -38,29 +39,90 @@ def get_args():
     p.add_argument("--resampling", default="bilinear", choices=["nearest", "bilinear", "cubic", "average"])
     p.add_argument("--max_retries", type=int, default=6)
     p.add_argument("--threads", type=int, default=4, help="GDAL threads for resampling")
+    p.add_argument("--connections", type=int, default=8, help="Parallel HTTP range requests per tile")
     return p.parse_args()
 
 
-def download(href, dest):
-    """Stream a signed blob to dest; verify the byte count. Returns bytes written."""
+MIN_RANGE_MBPS = 2.0     # a range slower than this after GRACE_S is abandoned and re-requested
+GRACE_S = 4.0
+
+
+class SlowRange(Exception):
+    pass
+
+
+def _fetch_range(url, fd, start, end, tries=8):
+    """GET bytes [start, end] on a fresh connection and write them at their offset in fd.
+
+    Connections to PC storage are bimodal (~10 MB/s or stuck near ~1 MB/s; measured
+    2026-11-10), so a range that is crawling after GRACE_S seconds is dropped and
+    re-requested on a new connection, which is usually a fast one.
+    Returns (bytes written, number of slow restarts).
+    """
+    import requests
+    restarts = 0
+    for attempt in range(1, tries + 1):
+        try:
+            # no Session: every attempt opens its own connection, so a slow one is never reused
+            with requests.get(url, headers={"Range": f"bytes={start}-{end}", "Connection": "close"},
+                              stream=True, timeout=(30, 60)) as r:
+                if r.status_code != 206:
+                    raise RuntimeError(f"HTTP {r.status_code} for range {start}-{end}")
+                pos, t0 = start, time.time()
+                for block in r.iter_content(chunk_size=1 << 20):
+                    os.pwrite(fd, block, pos)
+                    pos += len(block)
+                    dt = time.time() - t0
+                    if dt > GRACE_S and (pos - start) / 1e6 / dt < MIN_RANGE_MBPS and attempt < tries:
+                        raise SlowRange()
+            if pos != end + 1:
+                raise RuntimeError(f"short range {start}-{end}: got {pos - start} bytes")
+            return pos - start, restarts
+        except SlowRange:
+            restarts += 1                 # retry immediately on a new connection
+        except Exception:
+            if attempt == tries:
+                raise
+            time.sleep(3 * attempt + random.uniform(0, 3))
+    raise RuntimeError(f"range {start}-{end} failed after {tries} attempts")
+
+
+def download(href, dest, connections=8, part_mb=16):
+    """Download a signed blob to dest as parallel byte ranges; verify the total size.
+
+    One connection to Planetary Computer's storage runs at either ~10 MB/s or ~1 MB/s,
+    unpredictably (measured from Rivanna 2026-11-10; the SAS token makes no difference).
+    So each tile is split into part_mb ranges taken from a shared queue by `connections`
+    workers, each range on a fresh connection, and crawling ranges are re-requested.
+    Returns (bytes written, slow-range restarts).
+    """
+    from concurrent.futures import ThreadPoolExecutor
     import planetary_computer
     import requests
     url = planetary_computer.sign_url(href)          # caches SAS tokens and renews them when they expire
+    h = requests.head(url, timeout=(30, 60))
+    if h.status_code != 200:
+        raise RuntimeError(f"HTTP {h.status_code} for {href.rsplit('/', 1)[-1]}")
+    size = int(h.headers.get("Content-Length", 0))
+    if size <= 0:
+        raise RuntimeError("no Content-Length from storage")
+    part = max(1, int(part_mb * 1024 * 1024))
+    ranges = [(s, min(s + part, size) - 1) for s in range(0, size, part)]
     tmp = dest + ".dl"
-    with requests.get(url, stream=True, timeout=(30, 300)) as r:
-        if r.status_code != 200:
-            raise RuntimeError(f"HTTP {r.status_code} for {href.rsplit('/', 1)[-1]}")
-        expected = int(r.headers.get("Content-Length", 0))
-        n = 0
-        with open(tmp, "wb") as f:
-            for block in r.iter_content(chunk_size=8 << 20):
-                f.write(block)
-                n += len(block)
-    if expected and n != expected:
+    fd = os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+    try:
+        os.ftruncate(fd, size)
+        with ThreadPoolExecutor(max_workers=connections) as pool:
+            results = list(pool.map(lambda r: _fetch_range(url, fd, *r), ranges))
+    finally:
+        os.close(fd)
+    got = sum(b for b, _ in results)
+    restarts = sum(s for _, s in results)
+    if got != size or os.path.getsize(tmp) != size:
         os.remove(tmp)
-        raise RuntimeError(f"incomplete download: {n} of {expected} bytes")
+        raise RuntimeError(f"incomplete download: {got} of {size} bytes")
     os.replace(tmp, dest)
-    return n
+    return size, restarts
 
 
 def resample(native, out, scale, resampling, threads):
@@ -120,14 +182,14 @@ def main():
             print(f"{tag} skip (exists)", flush=True)
             continue
 
-        ok, info, attempt, nbytes, t_dl, t_rs = False, {"message": "not attempted"}, 0, "", "", ""
+        ok, info, attempt, nbytes, t_dl, t_rs, restarts = False, {"message": "not attempted"}, 0, "", "", "", 0
         for attempt in range(1, a.max_retries + 1):
             for f in (part, native):
                 if os.path.exists(f):
                     os.remove(f)        # stale partial from this pipeline
             try:
                 t0 = time.time()
-                nbytes = download(r.href, native)
+                nbytes, restarts = download(r.href, native, connections=a.connections)
                 t1 = time.time()
                 resample(native, part, a.scale, a.resampling, a.threads)
                 t2 = time.time()
@@ -153,7 +215,8 @@ def main():
         if ok:
             n_ok += 1
             print(f"{tag} ok ({info['bytes'] / 1e6:.0f} MB at {a.scale:g} m; native {nbytes / 1e6:.0f} MB, "
-                  f"download {t_dl}s, resample {t_rs}s)", flush=True)
+                  f"download {t_dl}s = {nbytes / 1e6 / max(t_dl, 0.1):.1f} MB/s, {restarts} slow-range restarts, "
+                  f"resample {t_rs}s)", flush=True)
         else:
             n_fail += 1
             print(f"{tag} FAILED after {attempt} attempt(s): {info['message'][:300]}", flush=True)

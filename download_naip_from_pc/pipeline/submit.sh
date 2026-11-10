@@ -95,7 +95,7 @@ submit_download() {
   jid=$(sbatch "${COMMON[@]}" "${dep[@]}" --job-name="${P}_download_${st}_${yr}" \
         --cpus-per-task="$TASK_CPUS" \
         --array="$spec%$MAX_CONCURRENT" --output="$(logdir_of "${st}_${yr}")/%x_%A_%a.out" \
-        --export=ALL,STATE="$st",YEAR="$yr",CHUNK_SIZE="$CHUNK_SIZE" \
+        --export=ALL,STATE="$st",YEAR="$yr",CHUNK_SIZE="$CHUNK_SIZE",CONNECTIONS="$CONNECTIONS" \
         "$PIPELINE_DIR/jobs/download.sbatch")
   vjid=$(submit_verify "$st" "$yr" "$jid")
   echo "$jid $vjid $nchunk $n $spec ${prev:-none}"

@@ -17,4 +17,5 @@ echo "PC download ${STATE} ${YEAR} chunk ${SLURM_ARRAY_TASK_ID} (size ${CHUNK_SI
 "$PYTHON" -u "$PIPELINE_DIR/02_download_tiles.py" \
     --state "$STATE" --year "$YEAR" --root "$NAIP_ROOT" \
     --chunk "$SLURM_ARRAY_TASK_ID" --chunk_size "$CHUNK_SIZE" \
-    --scale "$SCALE" --resampling "$RESAMPLING" --threads "${SLURM_CPUS_PER_TASK:-$TASK_CPUS}"
+    --scale "$SCALE" --resampling "$RESAMPLING" --threads "${SLURM_CPUS_PER_TASK:-$TASK_CPUS}" \
+    --connections "$CONNECTIONS"

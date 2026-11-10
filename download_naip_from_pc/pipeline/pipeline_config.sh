@@ -37,3 +37,4 @@ RESAMPLING="bilinear"                      # same as the EE pipeline
 CHUNK_SIZE=${CHUNK_SIZE:-40}               # tiles per array task
 MAX_CONCURRENT=${MAX_CONCURRENT:-4}        # array tasks running at once (no EE quota; limited by bandwidth/CPU)
 TASK_CPUS=4                                # resampling threads per task
+CONNECTIONS=${CONNECTIONS:-8}              # parallel HTTP range requests per tile (1 connection gets only ~1-11 MB/s)
