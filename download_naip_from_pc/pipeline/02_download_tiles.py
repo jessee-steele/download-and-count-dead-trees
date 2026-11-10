@@ -36,7 +36,9 @@ def get_args():
     p.add_argument("--chunk_size", type=int, required=True)
     p.add_argument("--root", default=pc.DEFAULT_ROOT)
     p.add_argument("--scale", type=float, default=1.0, help="Output pixel size in metres")
-    p.add_argument("--resampling", default="bilinear", choices=["nearest", "bilinear", "cubic", "average"])
+    p.add_argument("--resampling", default="ee_bilinear",
+                   choices=["ee_bilinear", "nearest", "bilinear", "cubic", "average"],
+                   help="ee_bilinear = point-sampled bilinear matching Earth Engine (default)")
     p.add_argument("--max_retries", type=int, default=6)
     p.add_argument("--threads", type=int, default=4, help="GDAL threads for resampling")
     p.add_argument("--connections", type=int, default=8, help="Parallel HTTP range requests per tile")
@@ -125,8 +127,77 @@ def download(href, dest, connections=8, part_mb=16):
     return size, restarts
 
 
+PROFILE = dict(driver="GTiff", compress="deflate", predictor=2, tiled=True,
+               blockxsize=512, blockysize=512, bigtiff="IF_SAFER")
+
+
+def resample_point_bilinear(native, out, scale, block_rows=512):
+    """Bilinear interpolation of the native image AT each output pixel centre (4 nearest
+    native pixels), like Earth Engine's resample('bilinear').
+
+    Why not GDAL's bilinear: when downsampling (0.6 m -> 1 m) GDAL widens the bilinear
+    kernel to the output pixel size, which smooths the image. Measured 2026-11-10 on
+    m_3610301_ne_13_060_20210708: GDAL-resampled PC tile R-band sharpness 19.4 vs 28.7 for
+    the EE download, and 15% fewer detections from the split1 model (extra EE points were
+    near-threshold). The training patches were Earth Engine exports, so the pipeline
+    matches Earth Engine. Output pixels touching NoData (all bands 0) are NoData.
+    Same CRS; output grid anchored at the image's top-left corner.
+    """
+    import numpy as np
+    import rasterio
+    from rasterio.enums import ColorInterp
+    from rasterio.transform import from_origin
+    from rasterio.windows import Window
+    with rasterio.open(native) as src:
+        left, bottom, right, top = src.bounds
+        rx, ry = src.res
+        width = int(round((right - left) / scale))
+        height = int(round((top - bottom) / scale))
+        nb = src.count
+        # output pixel centres in native pixel coordinates (native pixel centres at k + 0.5)
+        fx = (np.arange(width) + 0.5) * scale / rx - 0.5
+        x0 = np.clip(np.floor(fx).astype(np.int64), 0, src.width - 1)
+        x1 = np.clip(x0 + 1, 0, src.width - 1)
+        wx = np.clip(fx - x0, 0, 1).astype(np.float32)
+        fy_all = (np.arange(height) + 0.5) * scale / ry - 0.5
+        prof = dict(PROFILE, width=width, height=height, count=nb, dtype="uint8", nodata=0,
+                    crs=src.crs, transform=from_origin(left, top, scale, scale))
+        if nb == 4:   # RGB + NIR: mark the 4th band as a plain extra band, not alpha
+            prof.update(photometric="RGB", alpha="UNSPECIFIED")
+        with rasterio.open(out, "w", **prof) as dst:
+            for r0 in range(0, height, block_rows):
+                fy = fy_all[r0:r0 + block_rows]
+                y0 = np.clip(np.floor(fy).astype(np.int64), 0, src.height - 1)
+                y1 = np.clip(y0 + 1, 0, src.height - 1)
+                wy = np.clip(fy - y0, 0, 1).astype(np.float32)[:, None]
+                ra, rb = int(y0.min()), int(y1.max())
+                a = src.read(window=Window(0, ra, src.width, rb - ra + 1))      # (bands, rows, cols)
+                y0l, y1l = y0 - ra, y1 - ra
+                nod = (a == 0).all(0)
+                bad = nod[y0l][:, x0] | nod[y0l][:, x1] | nod[y1l][:, x0] | nod[y1l][:, x1]
+                o = np.empty((nb, len(fy), width), dtype=np.uint8)
+                for b in range(nb):
+                    top_r = a[b][y0l].astype(np.float32)
+                    bot_r = a[b][y1l].astype(np.float32)
+                    t = top_r[:, x0] * (1 - wx) + top_r[:, x1] * wx
+                    u = bot_r[:, x0] * (1 - wx) + bot_r[:, x1] * wx
+                    v = np.rint(t * (1 - wy) + u * wy)
+                    v[bad] = 0
+                    o[b] = np.clip(v, 0, 255).astype(np.uint8)
+                dst.write(o, window=Window(0, r0, width, len(fy)))
+            if nb == 4:
+                dst.descriptions = ("R", "G", "B", "N")
+                dst.colorinterp = [ColorInterp.red, ColorInterp.green, ColorInterp.blue, ColorInterp.undefined]
+
+
 def resample(native, out, scale, resampling, threads):
-    """Resample native -> scale m in the image's own CRS, streaming block by block."""
+    """Resample native -> scale m in the image's own CRS, streaming block by block.
+
+    resampling "ee_bilinear" (the pipeline default) = resample_point_bilinear above;
+    other values use GDAL's warper (bilinear here smooths when downsampling).
+    """
+    if resampling == "ee_bilinear":
+        return resample_point_bilinear(native, out, scale)
     import rasterio
     from rasterio import shutil as rio_shutil
     from rasterio.enums import ColorInterp, Resampling

@@ -33,7 +33,7 @@ MIN_FOREST_FRAC=${MIN_FOREST_FRAC:-0.10}   # NLCD 2008 forest fraction needed to
 
 # Downloads
 SCALE=1                                    # output pixel size (m), regardless of native resolution
-RESAMPLING="bilinear"                      # same as the EE pipeline
+RESAMPLING="ee_bilinear"                   # point-sampled bilinear, matches Earth Engine (GDAL bilinear smooths; see 02_download_tiles.py)
 CHUNK_SIZE=${CHUNK_SIZE:-40}               # tiles per array task
 MAX_CONCURRENT=${MAX_CONCURRENT:-4}        # array tasks running at once (no EE quota; limited by bandwidth/CPU)
 TASK_CPUS=4                                # resampling threads per task
