@@ -35,9 +35,12 @@ def get_args():
     p.add_argument("--scale", type=float, default=1.0, help="Output pixel size in metres")
     p.add_argument("--resampling", default="bilinear", choices=["near", "bilinear", "bicubic", "average"])
     p.add_argument("--max_retries", type=int, default=6)
-    p.add_argument("--max_requests", type=int, default=None,
-                   help="Max concurrent Earth Engine requests for this task (geedim default 32). "
-                        "submit.sh sets it so all tasks together stay under the project limit.")
+    # geedim splits a 1 m NAIP tile into ~120 pieces and by default fetches 32 at once,
+    # so a few images in parallel exceed the project's 40-concurrent-request limit.
+    # Never leave it uncapped: fall back to 9 (= 36 budget / 4 tasks) if not given.
+    p.add_argument("--max_requests", type=int, default=9,
+                   help="Max concurrent Earth Engine requests for this task. submit.sh sets it to "
+                        "EE_MAX_REQUESTS / MAX_CONCURRENT so all tasks together stay under the project limit.")
     p.add_argument("--threads", type=int, default=None, help=argparse.SUPPRESS)  # deprecated no-op; kept so older job scripts still run
     return p.parse_args()
 
