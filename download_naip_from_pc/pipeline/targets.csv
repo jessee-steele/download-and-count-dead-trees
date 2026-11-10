@@ -1,0 +1,23 @@
+# State-years for the Planetary Computer pipeline:  ./submit.sh run
+# One "STATE,YEAR" per line; '#' starts a comment. Check which years PC has first:
+#   ./submit.sh years CO
+# PC NAIP starts in 2010.
+state,year
+CO,2021
+ID,2023
+WA,2023
+MT,2023
+CO,2023
+AZ,2023
+CA,2022
+OR,2022
+NV,2022
+WY,2022
+NM,2022
+UT,2021
+# OR,2009   # not on Planetary Computer (NAIP there starts 2010); dropped for now
+OR,2011
+OR,2012
+OR,2014
+OR,2016
+OR,2020
