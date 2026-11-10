@@ -1,0 +1,38 @@
+"""
+Inference config for the spe500 five-split ensemble.
+
+utils/inference.py and utils/segmentation.py (copied unchanged from
+~/us-tree-detection-geo-share) import a config module named by --config when they
+are imported; this is that module. It holds only the settings inference reads.
+Values match config-1mmx_FINETUNE_JS_edited.py and the job_config_*.py saved with
+each of the five models (VGG, RGBN, 1 m, geo_mode "unit", min_distance 2, peak 0.35).
+"""
+
+# --- model architecture (must match the saved weights) ---
+model = "vgg"
+backbone = None
+pretrain_w = None
+bands = "RGBN"
+geo_mode = "unit"
+geo_fourier_freqs = (1, 2, 4, 8)
+geo_film_hidden = 64
+geo_film_dropout = 0.1
+
+# Same as the original run (utils/inference.py defaults both to True)
+use_mixed_precision = True
+use_xla = True
+
+# --- ensemble: heatmaps of these models are averaged before peak finding ---
+saved_model_directory = "/home/rxv7nr/us-tree-detection-geo-share/saved_models"   # read only
+_name = "log_vgg_bs12_spe500_fp0d7_att0d1_reg0_foc0d7_scl0d5_aug_unit_prepared_1m_mixed_3sd_split{}_frac1_FINETUNE_freeze0"
+ensemble_models = [_name.format(k) for k in range(1, 6)]
+
+# --- peak finding on the averaged heatmap ---
+peak_method = "peak"
+min_distance = 2
+peak_value = 0.35
+
+# --- outputs read by utils/inference.py ---
+output_raster = True        # written, then deleted by 05_inference.py unless --keep_heatmap
+output_centroids = True
+output_crowns = False

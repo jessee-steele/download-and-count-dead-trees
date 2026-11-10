@@ -12,6 +12,8 @@
 #   ./submit.sh download ST YEAR [--chunks SPEC]  step 2: download array (+ step 3 verify afterwards)
 #                                                 SPEC limits it to some chunks, e.g. 0 or 0-3,7
 #   ./submit.sh verify   ST YEAR [--recheck]      step 3 alone
+#   ./submit.sh inference ST YEAR [--chunks SPEC] [-- 05_inference.py options]
+#                                                 step 5: ensemble tree detection (GPU array)
 #
 # Only one PC download array runs at a time (new ones wait for queued ones). Rerunning
 # "run" or "download" is how you retry: validated tiles are skipped, complete or
@@ -22,7 +24,7 @@ SELF="$(readlink -f "$0")"
 source "$(dirname "$SELF")/pipeline_config.sh"
 P=$JOB_PREFIX
 
-usage() { sed -n '2,20p' "$SELF"; exit 1; }
+usage() { sed -n '2,22p' "$SELF"; exit 1; }
 [ $# -ge 1 ] || usage
 STEP=$1; shift
 
@@ -184,6 +186,26 @@ case "$STEP" in
       fi
     fi
     echo "Check progress: $SELF status $TFILE"
+    ;;
+
+  inference)
+    [ $# -ge 2 ] || usage
+    ST=${1^^}; YR=$2; shift 2
+    check_st_year "$ST" "$YR" || exit 1
+    [ -x "$INF_PYTHON" ] || { echo "Inference env missing: $INF_PYTHON"; exit 1; }
+    m=$(manifest_of "$ST" "$YR"); [ -f "$m" ] || { echo "No manifest: $m"; exit 1; }
+    n=$(n_to_download "$m"); NCHUNK=$(( (n + CHUNK_SIZE - 1) / CHUNK_SIZE ))
+    SPEC="0-$((NCHUNK - 1))"
+    if [ "${1:-}" = "--chunks" ]; then SPEC=${2:?--chunks needs a value}; shift 2; fi
+    [ "${1:-}" = "--" ] && shift
+    JID=$(sbatch --parsable --partition="$INF_PARTITION" --constraint="$INF_CONSTRAINT" \
+          --account="$ACCOUNT" --mail-user="$MAIL_USER" --mail-type=END,FAIL \
+          --job-name="${P}_inference_${ST}_${YR}" --array="$SPEC%$INF_MAX_CONCURRENT" \
+          --output="$(logdir_of "${ST}_${YR}")/%x_%A_%a.out" \
+          --export=ALL,STATE="$ST",YEAR="$YR",CHUNK_SIZE="$CHUNK_SIZE",INF_ARGS="$*" \
+          "$PIPELINE_DIR/jobs/inference.sbatch")
+    echo "Submitted PC inference array $JID: chunks $SPEC of $NCHUNK, $INF_MAX_CONCURRENT GPUs at a time${*:+, options: $*}"
+    echo "Logs: $LOG_ROOT/${ST}_${YR}; points: $NAIP_ROOT/${ST}_${YR}/inference/points/"
     ;;
 
   manifest|download|verify)

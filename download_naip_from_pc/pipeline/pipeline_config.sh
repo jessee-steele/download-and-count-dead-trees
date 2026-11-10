@@ -38,3 +38,10 @@ CHUNK_SIZE=${CHUNK_SIZE:-40}               # tiles per array task
 MAX_CONCURRENT=${MAX_CONCURRENT:-4}        # array tasks running at once (no EE quota; limited by bandwidth/CPU)
 TASK_CPUS=4                                # resampling threads per task
 CONNECTIONS=${CONNECTIONS:-8}              # parallel HTTP range requests per tile (1 connection gets only ~1-11 MB/s)
+
+# Inference (step 5): ensemble tree detection on GPU, ~/conda-envs/tree-detection-py311 (read-only use)
+INF_PYTHON="$HOME/conda-envs/tree-detection-py311/bin/python"
+INF_MODULES="gcc/11.4.0 openmpi/4.1.4"     # same modules as us-tree-detection-geo-share/myjob_inference.slurm
+INF_PARTITION="gpu"
+INF_CONSTRAINT="a100|a40|a6000"
+INF_MAX_CONCURRENT=${INF_MAX_CONCURRENT:-4}   # GPU array tasks running at once
