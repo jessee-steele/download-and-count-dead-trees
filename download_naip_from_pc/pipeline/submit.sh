@@ -18,6 +18,8 @@
 #                                                 step 5: ensemble tree detection (GPU array)
 #   ./submit.sh clip ST YEAR                      step 6: clip points to each tile's quarter-quad cell
 #   ./submit.sh hectares ST YEAR                  step 7: dead trees per 100 m cell (EPSG:5070)
+#   ./submit.sh confstats ST YEAR                 step 8 (draft, not chained): per-cell confidence
+#                                                 statistics, run after step 7 is complete
 #
 # Only one PC download array and one inference array run at a time (new ones wait for
 # queued ones), so at most MAX_CONCURRENT download tasks and INF_MAX_CONCURRENT GPUs are
@@ -29,7 +31,7 @@ SELF="$(readlink -f "$0")"
 source "$(dirname "$SELF")/pipeline_config.sh"
 P=$JOB_PREFIX
 
-usage() { sed -n '2,26p' "$SELF"; exit 1; }
+usage() { sed -n '2,28p' "$SELF"; exit 1; }
 [ $# -ge 1 ] || usage
 STEP=$1; shift
 
@@ -260,7 +262,7 @@ case "$STEP" in
     echo "Logs: $LOG_ROOT/${ST}_${YR}; points: $NAIP_ROOT/${ST}_${YR}/inference/points/"
     ;;
 
-  clip|hectares)
+  clip|hectares|confstats)
     [ $# -ge 2 ] || usage
     ST=${1^^}; YR=$2
     check_st_year "$ST" "$YR" || exit 1
