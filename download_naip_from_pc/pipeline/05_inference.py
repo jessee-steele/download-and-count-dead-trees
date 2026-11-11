@@ -14,8 +14,8 @@ logged as "not_downloaded" and skipped. For each tile:
   4. the point file is checked (readable, same CRS as the tile) and moved to
      inference/points/<sid>.gpkg; the averaged heatmap is deleted (unless --keep_heatmap).
 Every outcome is appended to inference/ledger/chunk_<N>.csv. Rerunning a chunk is safe.
-Runs in ~/conda-envs/tree-detection-py311 (read-only use); model weights are read from
-~/us-tree-detection-geo-share/saved_models and never modified.
+Runs in ~/conda-envs/tree-detection-py311 (read-only use). Model weights are frozen copies
+in models/spe500/ (beside this script), checked against models/spe500/SHA256SUMS first.
 """
 
 import argparse
@@ -95,9 +95,37 @@ def build_models(cfg, model_names, saved_dir, padded_size):
         train_model.load_weights(w)
         models.append(inf_model)
         st = os.stat(w)
-        info.append({"model": mn, "weights": w, "bytes": st.st_size,
+        info.append({"model": mn, "weights": w, "bytes": st.st_size, "sha256": sha256_of(w),
                      "mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))})
     return models, info
+
+
+def sha256_of(path, block=1 << 24):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(block), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def check_weights(saved_dir, model_names):
+    """Refuse to run if a weights file differs from the checksum recorded when it was copied."""
+    sums_file = os.path.join(saved_dir, "SHA256SUMS")
+    if not os.path.exists(sums_file):
+        sys.exit(f"No SHA256SUMS in {saved_dir}; refusing to run with unverified weights.")
+    sums = {}
+    for line in open(sums_file):
+        if line.strip():
+            digest, rel = line.split(None, 1)
+            sums[rel.strip().lstrip("*")] = digest
+    for mn in model_names:
+        rel = f"{mn}/best.weights.h5"
+        if rel not in sums:
+            sys.exit(f"{rel} is not listed in {sums_file}")
+        got = sha256_of(os.path.join(saved_dir, rel))
+        if got != sums[rel]:
+            sys.exit(f"Checksum mismatch for {rel}: {got} != {sums[rel]} (weights changed since they were copied)")
+    print(f"Weights verified against {sums_file}", flush=True)
 
 
 def check_points(gpkg, tile_tif):
@@ -162,6 +190,7 @@ def main():
     if not tf.config.list_physical_devices("GPU"):
         sys.exit("No GPU visible; refusing to run inference on CPU.")
 
+    check_weights(cfg.saved_model_directory, model_names)
     t0 = time.time()
     models, info = build_models(cfg, model_names, cfg.saved_model_directory, a.tile_size + 2 * a.overlap)
     print(f"Loaded {len(models)} model(s) in {time.time() - t0:.1f}s", flush=True)

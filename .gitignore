@@ -28,3 +28,6 @@ env_naip/
 
 # pipeline python environment
 envs/
+
+# model weights (copied, not versioned; checksums in models/*/SHA256SUMS)
+*.h5

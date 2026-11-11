@@ -1,15 +1,17 @@
 #!/bin/bash
-# NAIP state-year pipeline via Microsoft Planetary Computer, steps 1-3.
+# NAIP state-year pipeline via Microsoft Planetary Computer, steps 1-7.
 # Separate from the Earth Engine pipeline; only sbatch / light queries run on the login node.
 #
 # Batch (edit targets.csv, then):
-#   ./submit.sh run [targets.csv]                 NLCD mask (if missing) + manifest + download + verify
+#   ./submit.sh run [targets.csv]                 everything still needed for each state-year:
+#                                                 NLCD mask, manifest, download + verify, then
+#                                                 inference -> clip -> hectares (chained)
 #   ./submit.sh status [targets.csv]              one-line status per state-year
 #   ./submit.sh years ST [ST ...]                 which NAIP years Planetary Computer has (2010+)
 # One state / state-year:
 #   ./submit.sh nlcd ST [ST ...]                  one-time NLCD 2008 forest mask export (Earth Engine)
 #   ./submit.sh manifest ST YEAR [--overwrite]    step 1: build the tile manifest
-#   ./submit.sh download ST YEAR [--chunks SPEC]  step 2: download array (+ step 3 verify afterwards)
+#   ./submit.sh download ST YEAR [--chunks SPEC]  step 2: download array (+ step 3 verify; no 5-7)
 #                                                 SPEC limits it to some chunks, e.g. 0 or 0-3,7
 #   ./submit.sh verify   ST YEAR [--recheck]      step 3 alone
 #   ./submit.sh inference ST YEAR [--chunks SPEC] [-- 05_inference.py options]
@@ -17,16 +19,17 @@
 #   ./submit.sh clip ST YEAR                      step 6: clip points to each tile's quarter-quad cell
 #   ./submit.sh hectares ST YEAR                  step 7: dead trees per 100 m cell (EPSG:5070)
 #
-# Only one PC download array runs at a time (new ones wait for queued ones). Rerunning
-# "run" or "download" is how you retry: validated tiles are skipped, complete or
-# already-queued state-years are left alone.
+# Only one PC download array and one inference array run at a time (new ones wait for
+# queued ones), so at most MAX_CONCURRENT download tasks and INF_MAX_CONCURRENT GPUs are
+# in use. Rerunning "run" is how you retry: finished work is skipped, complete or
+# already-queued state-years are left alone, and only unfinished inference chunks rerun.
 
 set -euo pipefail
 SELF="$(readlink -f "$0")"
 source "$(dirname "$SELF")/pipeline_config.sh"
 P=$JOB_PREFIX
 
-usage() { sed -n '2,24p' "$SELF"; exit 1; }
+usage() { sed -n '2,26p' "$SELF"; exit 1; }
 [ $# -ge 1 ] || usage
 STEP=$1; shift
 
@@ -53,9 +56,13 @@ n_validated() {
   local d="$NAIP_ROOT/$1_$2/tiles"
   [ -d "$d" ] && find "$d" -maxdepth 1 -name '*.tif' ! -name '*.part.tif' | wc -l || echo 0
 }
-queued_for() { squeue --me -h -o "%j" 2>/dev/null | grep -cE "^${P}_(manifest|download|verify)_$1_$2$" || true; }
-queued_download_arrays() {  # job ids of this pipeline's download arrays still queued/running
-  squeue --me -h -o "%F %j" 2>/dev/null | awk -v p="^${P}_download_" '$2 ~ p {print $1}' | sort -u | paste -sd: -
+queued_for() { squeue --me -h -o "%j" 2>/dev/null | grep -cE "^${P}_(manifest|download|verify|inference|clip|hectares)_$1_$2$" || true; }
+queued_arrays() {  # job ids of this pipeline's <step> arrays still queued/running, colon-separated
+  squeue --me -h -o "%F %j" 2>/dev/null | awk -v p="^${P}_$1_" '$2 ~ p {print $1}' | sort -u | paste -sd: -
+}
+queued_download_arrays() { queued_arrays download; }
+work_needed() {  # ST YEAR -> "<inference chunk spec or -> <need_clip> <need_hectares>"
+  ( load_python; "$PYTHON" "$PIPELINE_DIR/04_status.py" --root "$NAIP_ROOT" --work "$1" "$2" --chunk_size "$CHUNK_SIZE" )
 }
 
 submit_nlcd() {  # "ST ST ..." -> job id
@@ -103,6 +110,45 @@ submit_download() {
         "$PIPELINE_DIR/jobs/download.sbatch")
   vjid=$(submit_verify "$st" "$yr" "$jid")
   echo "$jid $vjid $nchunk $n $spec ${prev:-none}"
+}
+
+# submit_downstream ST YEAR [DEP_JOB]: steps 5 -> 6 -> 7 for what is still needed.
+# Inference waits for DEP_JOB (the state-year's download array) and for queued inference
+# arrays of other state-years (one GPU array at a time); clip runs after inference
+# whatever its exit status; hectares only if clip succeeds. Prints a one-line summary.
+submit_downstream() {
+  local st=$1 yr=$2 dep_job=${3:-} spec need_clip need_hect deps=() prev ijid="" cjid="" hjid="" msg=()
+  read -r spec need_clip need_hect <<<"$(work_needed "$st" "$yr")"
+  [ -n "${need_hect:-}" ] || { echo "could not determine steps 5-7 work for $st $yr (status helper failed)"; return 1; }
+  [ "$need_hect" = 0 ] && { echo "nothing to do (inference, clip and hectares complete)"; return 0; }
+  local logd; logd=$(logdir_of "${st}_${yr}")
+  if [ "$spec" != "-" ]; then
+    prev=$(queued_arrays inference)
+    deps=(); local d="${dep_job:+afterany:$dep_job}"
+    [ -n "$prev" ] && d="${d:+$d,}afterany:$prev"
+    [ -n "$d" ] && deps=(--dependency="$d")
+    ijid=$(sbatch --parsable --partition="$INF_PARTITION" --constraint="$INF_CONSTRAINT" \
+           --account="$ACCOUNT" --mail-user="$MAIL_USER" --mail-type=FAIL "${deps[@]}" \
+           --job-name="${P}_inference_${st}_${yr}" --array="$spec%$INF_MAX_CONCURRENT" \
+           --output="$logd/%x_%A_%a.out" \
+           --export=ALL,STATE="$st",YEAR="$yr",CHUNK_SIZE="$CHUNK_SIZE",INF_ARGS="" \
+           "$PIPELINE_DIR/jobs/inference.sbatch")
+    msg+=("inference $ijid (chunks $spec)")
+    dep_job=$ijid
+  fi
+  deps=(); [ -n "$dep_job" ] && deps=(--dependency="afterany:$dep_job")
+  if [ "$need_clip" = 1 ]; then
+    cjid=$(sbatch "${COMMON[@]}" "${deps[@]}" --job-name="${P}_clip_${st}_${yr}" \
+           --output="$logd/%x_%j.out" --export=ALL,STATE="$st",YEAR="$yr" "$PIPELINE_DIR/jobs/clip.sbatch")
+    msg+=("clip $cjid")
+    deps=(--dependency="afterok:$cjid" --kill-on-invalid-dep=yes)
+  fi
+  hjid=$(sbatch "${COMMON[@]}" "${deps[@]}" --job-name="${P}_hectares_${st}_${yr}" \
+         --output="$logd/%x_%j.out" --export=ALL,STATE="$st",YEAR="$yr" "$PIPELINE_DIR/jobs/hectares.sbatch")
+  msg+=("hectares $hjid")
+  local line="" x
+  for x in "${msg[@]}"; do line+="${line:+ -> }$x"; done
+  echo "$line"
 }
 
 read_targets() {  # prints unique "ST YEAR" lines; returns 1 if any line is malformed
@@ -154,10 +200,14 @@ case "$STEP" in
       m=$(manifest_of "$st" "$yr")
       if [ ! -f "$m" ]; then NEED_MANIFEST+=("$st $yr"); continue; fi
       n=$(n_to_download "$m"); v=$(n_validated "$st" "$yr")
-      if [ "$v" -ge "$n" ]; then echo "$st $yr: complete ($v/$n tiles)"; continue; fi
+      if [ "$v" -ge "$n" ]; then
+        echo "$st $yr: all $n tiles downloaded; steps 5-7: $(submit_downstream "$st" "$yr")"
+        continue
+      fi
       if out=$(submit_download "$st" "$yr"); then
         read -r jid vjid nchunk ntiles spec prev <<<"$out"
         echo "$st $yr: download array $jid ($((n - v)) of $n tiles left, $nchunk chunks), verify $vjid, waits for: $prev"
+        echo "$st $yr:   then $(submit_downstream "$st" "$yr" "$jid")"
       else
         echo "$st $yr: download not submitted (see message above)"
       fi

@@ -1,0 +1,7 @@
+split: val
+peak_value: 0.3
+min_distance: 2
+precision: 0.6975188518608612
+recall: 0.7925101913908658
+f1: 0.7419866093087946
+rmse_px: 3.2332594807865176

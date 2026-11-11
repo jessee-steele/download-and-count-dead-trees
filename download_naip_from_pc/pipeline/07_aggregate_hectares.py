@@ -17,11 +17,14 @@ Replaces count_dead_trees_per_hectare/count_dead_trees_parallel.py for this pipe
     quarter-quad was not downloaded (e.g. under 10% forest) or not processed yet, so a
     low count there can mean "not imaged", not "no dead trees";
   * forest_frac = NLCD 2008 forest (classes 41/42/43/90) share of the whole cell, from
-    the per-state mask in _reference/nlcd2008_forest (30 m, area-averaged to 100 m).
+    the per-state mask in _reference/nlcd2008_forest (30 m, area-averaged to 100 m),
+    computed in strips so large states (CA) fit in memory;
+  * acq_doy = day of year the NAIP image covering most of the cell was flown (the year
+    is the state-year's); a quality flag for leaf-off / early-season flights.
 Outputs in <ST_YEAR>/hectares/:
-  hectares_<ST>_<YEAR>.tif        bands n_trees, n_trees_conf50, covered_frac, forest_frac
-                                  (float32, NaN = cell not covered by any processed tile)
-  hectares_<ST>_<YEAR>_tiles.csv  which tiles were included
+  hectares_<ST>_<YEAR>.tif        bands n_trees, n_trees_conf50, covered_frac, forest_frac,
+                                  acq_doy (float32, NaN = cell not covered by any processed tile)
+  hectares_<ST>_<YEAR>_tiles.csv  which tiles were included (with acquisition date)
 """
 
 import argparse
@@ -69,8 +72,22 @@ def coverage(poly):
     return IX[keep], IY[keep], frac[keep]
 
 
-def forest_fraction(mask_tif, ix0, iy0, nx, ny):
-    """NLCD 2008 forest share per 100 m cell over the grid block starting at (ix0, iy0)."""
+def forest_fraction(mask_tif, ix0, iy0, nx, ny, rows_per_strip=500):
+    """NLCD 2008 forest share per 100 m cell over the grid block starting at (ix0, iy0).
+
+    Done in strips of rows_per_strip cell rows (50 km) so only a strip of the 30 m state
+    mask is in memory at a time (a whole-state read of CA would need >10 GB).
+    """
+    import numpy as np
+    out = np.full((ny, nx), np.nan, dtype=np.float32)
+    for r0 in range(0, ny, rows_per_strip):
+        h = min(rows_per_strip, ny - r0)
+        # strip rows r0..r0+h-1 counted from the top -> iy range of the strip
+        out[r0:r0 + h] = _forest_fraction_block(mask_tif, ix0, iy0 + ny - r0 - h, nx, h)
+    return out
+
+
+def _forest_fraction_block(mask_tif, ix0, iy0, nx, ny):
     import numpy as np
     import rasterio
     from rasterio.transform import from_origin
@@ -121,13 +138,17 @@ def main():
         sys.exit(f"No clipped point files in {d_pts}; run step 6 first.")
     print(f"{st} {a.year}: {len(files)} clipped point files", flush=True)
 
+    man = pd.read_csv(p["manifest"], dtype=str).set_index("system_index")
+    acq = pd.to_datetime(man["acq_date"])
+
     t0 = time.time()
     pts_parts, cov_parts, tiles = [], [], []
     n_outside = 0
     for k, fname in enumerate(files, 1):
         sid = fname[:-5]
         cov = coverage(qq_polygon_5070(sid, clip.qq_cell))
-        cov_parts.append(pd.DataFrame({"ix": cov[0], "iy": cov[1], "covered_frac": cov[2]}))
+        doy = float(acq[sid].dayofyear) if sid in acq.index else np.nan
+        cov_parts.append(pd.DataFrame({"ix": cov[0], "iy": cov[1], "covered_frac": cov[2], "acq_doy": doy}))
         g = gpd.read_file(os.path.join(d_pts, fname))
         n = len(g)
         if n:
@@ -142,11 +163,17 @@ def main():
             cells = set(zip(cov[0].tolist(), cov[1].tolist()))
             n_outside += int(sum((x, y) not in cells for x, y in zip(df.ix, df.iy)))
             pts_parts.append(df)
-        tiles.append({"system_index": sid, "n_points": n, "covered_ha": round(float(cov[2].sum()), 2)})
+        tiles.append({"system_index": sid, "acq_date": str(acq[sid].date()) if sid in acq.index else "",
+                      "n_points": n, "covered_ha": round(float(cov[2].sum()), 2)})
         if k % 200 == 0:
             print(f"  {k}/{len(files)} tiles ({time.time() - t0:.0f}s)", flush=True)
 
-    cov = pd.concat(cov_parts).groupby(["ix", "iy"], as_index=False).sum()
+    allcov = pd.concat(cov_parts)
+    # acquisition day of the tile covering the largest share of each cell
+    dom = (allcov.sort_values("covered_frac", ascending=False)
+           .drop_duplicates(["ix", "iy"])[["ix", "iy", "acq_doy"]])
+    cov = (allcov.drop(columns="acq_doy").groupby(["ix", "iy"], as_index=False).sum()
+           .merge(dom, on=["ix", "iy"], how="left"))
     over = (cov.covered_frac > 1 + 1e-6).sum()
     cov["covered_frac"] = cov["covered_frac"].clip(upper=1.0)
     pts = (pd.concat(pts_parts).groupby(["ix", "iy"], as_index=False).sum() if pts_parts
@@ -169,9 +196,10 @@ def main():
         h["forest_frac"] = np.nan
     h["forest_frac"] = h["forest_frac"].astype(np.float32)
     h["covered_frac"] = h["covered_frac"].astype(np.float32)
+    h["acq_doy"] = h["acq_doy"].astype(np.float32)
 
     # Raster (the only cell output; a GeoPackage of 100 m polygons is not needed)
-    bands = ["n_trees", "n_trees_conf50", "covered_frac", "forest_frac"]
+    bands = ["n_trees", "n_trees_conf50", "covered_frac", "forest_frac", "acq_doy"]
     arr = np.full((len(bands), ny, nx), np.nan, dtype=np.float32)
     r, c = (iy0 + ny - 1) - h.iy.to_numpy(), h.ix.to_numpy() - ix0
     for b, name in enumerate(bands):
@@ -196,6 +224,10 @@ def main():
         print(f"Dead trees per fully covered ha: mean {full.n_trees.mean():.1f}, median/p90/p99 {q}, max {full.n_trees.max()}", flush=True)
         ff = full.forest_frac
         print(f"Forest fraction of fully covered cells: mean {ff.mean():.2f}; cells >=50% forest {int((ff >= 0.5).sum()):,}", flush=True)
+    d = h.acq_doy.dropna()
+    if len(d):
+        dates = (pd.Timestamp(f"{a.year}-01-01") + pd.to_timedelta(d - 1, unit="D")).dt.month.value_counts().sort_index()
+        print(f"Cells by acquisition month: {dates.to_dict()}", flush=True)
     print(f"Wrote {stem}.tif and _tiles.csv in {time.time() - t0:.0f}s", flush=True)
 
 

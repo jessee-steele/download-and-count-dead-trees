@@ -1,0 +1,7 @@
+split: test
+peak_value: 0.35
+min_distance: 2
+precision: 0.7574661472825078
+recall: 0.7581693278871148
+f1: 0.7578175744641366
+rmse_px: 2.9310679870157204
