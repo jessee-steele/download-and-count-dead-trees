@@ -15,6 +15,7 @@
 #   ./submit.sh inference ST YEAR [--chunks SPEC] [-- 05_inference.py options]
 #                                                 step 5: ensemble tree detection (GPU array)
 #   ./submit.sh clip ST YEAR                      step 6: clip points to each tile's quarter-quad cell
+#   ./submit.sh hectares ST YEAR                  step 7: dead trees per 100 m cell (EPSG:5070)
 #
 # Only one PC download array runs at a time (new ones wait for queued ones). Rerunning
 # "run" or "download" is how you retry: validated tiles are skipped, complete or
@@ -25,7 +26,7 @@ SELF="$(readlink -f "$0")"
 source "$(dirname "$SELF")/pipeline_config.sh"
 P=$JOB_PREFIX
 
-usage() { sed -n '2,23p' "$SELF"; exit 1; }
+usage() { sed -n '2,24p' "$SELF"; exit 1; }
 [ $# -ge 1 ] || usage
 STEP=$1; shift
 
@@ -209,14 +210,14 @@ case "$STEP" in
     echo "Logs: $LOG_ROOT/${ST}_${YR}; points: $NAIP_ROOT/${ST}_${YR}/inference/points/"
     ;;
 
-  clip)
+  clip|hectares)
     [ $# -ge 2 ] || usage
     ST=${1^^}; YR=$2
     check_st_year "$ST" "$YR" || exit 1
-    JID=$(sbatch "${COMMON[@]}" --job-name="${P}_clip_${ST}_${YR}" \
+    JID=$(sbatch "${COMMON[@]}" --job-name="${P}_${STEP}_${ST}_${YR}" \
           --output="$(logdir_of "${ST}_${YR}")/%x_%j.out" \
-          --export=ALL,STATE="$ST",YEAR="$YR" "$PIPELINE_DIR/jobs/clip.sbatch")
-    echo "Submitted clip job $JID (log: $LOG_ROOT/${ST}_${YR}/${P}_clip_${ST}_${YR}_${JID}.out)"
+          --export=ALL,STATE="$ST",YEAR="$YR" "$PIPELINE_DIR/jobs/${STEP}.sbatch")
+    echo "Submitted $STEP job $JID (log: $LOG_ROOT/${ST}_${YR}/${P}_${STEP}_${ST}_${YR}_${JID}.out)"
     ;;
 
   manifest|download|verify)
