@@ -9,6 +9,7 @@ Replaces count_dead_trees_per_hectare/count_dead_trees_parallel.py for this pipe
     two tiles);
   * the grid is EPSG:5070 snapped to multiples of 100 m (cell = [ix*100, (ix+1)*100) x
     [iy*100, (iy+1)*100)), so every state-year lands on the same cells;
+  * output is a GeoTIFF only (no GeoPackage of cells);
   * points are counted at the inference threshold (peak 0.35); n_trees_conf50 also
     counts conf >= 0.5, the extra filter the old script applied;
   * covered_frac = share of the cell inside processed quarter-quad cells (tiles with
@@ -18,10 +19,8 @@ Replaces count_dead_trees_per_hectare/count_dead_trees_parallel.py for this pipe
   * forest_frac = NLCD 2008 forest (classes 41/42/43/90) share of the whole cell, from
     the per-state mask in _reference/nlcd2008_forest (30 m, area-averaged to 100 m).
 Outputs in <ST_YEAR>/hectares/:
-  hectares_<ST>_<YEAR>.gpkg  one polygon per cell with covered_frac > 0: ix, iy, n_trees,
-                             n_trees_conf50, mean_conf, covered_frac, forest_frac
-  hectares_<ST>_<YEAR>.tif   same grid as a raster: bands n_trees, n_trees_conf50,
-                             covered_frac, forest_frac (float32, NaN = not covered)
+  hectares_<ST>_<YEAR>.tif        bands n_trees, n_trees_conf50, covered_frac, forest_frac
+                                  (float32, NaN = cell not covered by any processed tile)
   hectares_<ST>_<YEAR>_tiles.csv  which tiles were included
 """
 
@@ -105,7 +104,6 @@ def main():
     import pandas as pd
     import geopandas as gpd
     import rasterio
-    import shapely
     from rasterio.transform import from_origin
 
     spec = importlib.util.spec_from_file_location("clip", os.path.join(HERE, "06_clip_points.py"))
@@ -172,14 +170,7 @@ def main():
     h["forest_frac"] = h["forest_frac"].astype(np.float32)
     h["covered_frac"] = h["covered_frac"].astype(np.float32)
 
-    # GeoPackage of cells
-    geom = shapely.box(h.ix * CELL, h.iy * CELL, (h.ix + 1) * CELL, (h.iy + 1) * CELL)
-    gdf = gpd.GeoDataFrame(h, geometry=geom, crs=GRID_CRS)
-    tmp = stem + ".part.gpkg"
-    gdf.to_file(tmp, driver="GPKG", layer="hectares")
-    os.replace(tmp, stem + ".gpkg")
-
-    # Raster on the same grid
+    # Raster (the only cell output; a GeoPackage of 100 m polygons is not needed)
     bands = ["n_trees", "n_trees_conf50", "covered_frac", "forest_frac"]
     arr = np.full((len(bands), ny, nx), np.nan, dtype=np.float32)
     r, c = (iy0 + ny - 1) - h.iy.to_numpy(), h.ix.to_numpy() - ix0
@@ -205,7 +196,7 @@ def main():
         print(f"Dead trees per fully covered ha: mean {full.n_trees.mean():.1f}, median/p90/p99 {q}, max {full.n_trees.max()}", flush=True)
         ff = full.forest_frac
         print(f"Forest fraction of fully covered cells: mean {ff.mean():.2f}; cells >=50% forest {int((ff >= 0.5).sum()):,}", flush=True)
-    print(f"Wrote {stem}.gpkg, .tif, _tiles.csv in {time.time() - t0:.0f}s", flush=True)
+    print(f"Wrote {stem}.tif and _tiles.csv in {time.time() - t0:.0f}s", flush=True)
 
 
 if __name__ == "__main__":
