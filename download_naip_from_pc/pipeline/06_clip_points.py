@@ -3,8 +3,9 @@
 Step 6 (PC) - Clip each tile's detected points to the tile's own quarter-quad cell.
 
 Why: a NAIP DOQQ image covers its USGS quarter-quadrangle (3.75' x 3.75' in NAD83
-lat/lon) plus a ~300 m buffer on every side (measured on 360 CO 2021 tiles: cell edge 198-203 m inside the image),
-so neighbouring tiles share a ~550 m strip and a tree in that strip is detected in both.
+lat/lon) plus a buffer on every side (measured on 360 CO 2021 tiles: the cell edge is 198-203 m
+inside the image at its closest),
+so neighbouring tiles share a strip ~400-550 m wide and a tree in that strip is detected in both.
 Quarter-quad cells tile the map with no gaps or overlaps, so keeping only the points
 inside each tile's own cell counts every tree once. It also drops detections near
 image edges, where the model sees partial context.
