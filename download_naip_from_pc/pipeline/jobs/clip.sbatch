@@ -4,7 +4,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=2
-#SBATCH --mem=8G
+#SBATCH --mem=16G
 # --partition, --account, --output, --mail-*, --dependency are set by submit.sh
 # Requires: STATE, YEAR
 
