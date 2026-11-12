@@ -149,6 +149,7 @@ def main():
     with rasterio.open(tmp, "w", **prof) as dst:
         dst.write(arr)
         dst.descriptions = tuple(STATS)
+        h7.write_band_stats(dst, arr)
     os.replace(tmp, out_tif)
 
     m = stats["mean"]

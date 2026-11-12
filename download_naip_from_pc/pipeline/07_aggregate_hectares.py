@@ -23,7 +23,8 @@ Replaces count_dead_trees_per_hectare/count_dead_trees_parallel.py for this pipe
     is the state-year's); a quality flag for leaf-off / early-season flights.
 Outputs in <ST_YEAR>/hectares/:
   hectares_<ST>_<YEAR>.tif        bands n_trees, n_trees_conf50, covered_frac, forest_frac,
-                                  acq_doy (float32, NaN = cell not covered by any processed tile)
+                                  acq_doy (float32, NaN = cell not covered by any processed tile;
+                                  exact per-band min/max/mean/std stored as GDAL statistics)
   hectares_<ST>_<YEAR>_tiles.csv  which tiles were included (with acquisition date)
 """
 
@@ -106,6 +107,24 @@ def _forest_fraction_block(mask_tif, ix0, iy0, nx, ny):
                   src_nodata=np.nan, dst_transform=dst_tr, dst_crs=GRID_CRS, dst_nodata=np.nan,
                   resampling=Resampling.average)
     return out
+
+
+def write_band_stats(dst, arr):
+    """Store exact per-band statistics in the GeoTIFF (GDAL STATISTICS_* metadata).
+
+    GIS software otherwise estimates them (sampling, percent-clip stretches), so a display
+    range need not match the data. Computed over valid (non-NaN) cells of the full array.
+    """
+    import numpy as np
+    for b in range(arr.shape[0]):
+        v = arr[b][np.isfinite(arr[b])]
+        if v.size == 0:
+            continue
+        dst.update_tags(b + 1, STATISTICS_MINIMUM=f"{float(v.min()):.6g}",
+                        STATISTICS_MAXIMUM=f"{float(v.max()):.6g}",
+                        STATISTICS_MEAN=f"{float(v.mean(dtype=np.float64)):.6g}",
+                        STATISTICS_STDDEV=f"{float(v.std(dtype=np.float64)):.6g}",
+                        STATISTICS_VALID_PERCENT=f"{100.0 * v.size / arr[b].size:.4g}")
 
 
 def main():
@@ -211,6 +230,7 @@ def main():
     with rasterio.open(tmp, "w", **prof) as dst:
         dst.write(arr)
         dst.descriptions = tuple(bands)
+        write_band_stats(dst, arr)
     os.replace(tmp, stem + ".tif")
     pd.DataFrame(tiles).to_csv(stem + "_tiles.csv", index=False)
 
