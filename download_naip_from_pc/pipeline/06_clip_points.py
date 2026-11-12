@@ -19,8 +19,8 @@ Cell from the tile name m_LLOOOQQ_cc (e.g. m_3610301_nw):
 
 A point is kept when west <= lon < east and south <= lat < north (NAD83, EPSG:4269):
 half-open edges, so a point exactly on a shared edge belongs to one cell only.
-Output: inference/points_clipped/<system_index>.gpkg (tile CRS; columns conf,
-system_index, qq_id) and inference/clip_ledger.csv. Rerunning is safe (skips done tiles).
+Output: inference/points_clipped/<system_index>.gpkg (tile CRS; columns conf, the
+min_distance flags md1/md2 when present, system_index, qq_id) and inference/clip_ledger.csv. Rerunning is safe (skips done tiles).
 """
 
 import argparse

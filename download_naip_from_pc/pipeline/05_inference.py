@@ -9,8 +9,13 @@ logged as "not_downloaded" and skipped. For each tile:
   2. every ensemble model predicts each 256 px window (32 px overlap) and the heatmaps
      are averaged (utils/inference.py:run_tiled_inference, copied unchanged from
      ~/us-tree-detection-geo-share into ../../inference/);
-  3. peaks of the averaged heatmap above --peak_value (0.35) with min_distance 2
-     become points (EPSG of the tile) written to inference/_work_vect/<sid>.gpkg;
+  3. peaks of the averaged heatmap above --peak_value (0.35) become points (EPSG of the
+     tile) written to inference/_work_vect/<sid>.gpkg. Peaks are found once per min_distance
+     in --min_distance (1, the primary setting) and --also_min_distance (2), on the same
+     in-memory heatmap, and the file holds the union of the sets with one 0/1 column per
+     setting ("md1", "md2"): the md<d> == 1 points are exactly what a single min_distance d
+     run gives. Steps 6-8 count the points of one setting (default 1). With --also_min_distance ""
+     only the primary setting is written, without flag columns (the original behaviour);
   4. the point file is checked (readable, same CRS as the tile) and moved to
      inference/points/<sid>.gpkg; the averaged heatmap is deleted (unless --keep_heatmap).
 Every outcome is appended to inference/ledger/chunk_<N>.csv. Rerunning a chunk is safe.
@@ -58,6 +63,8 @@ def get_args(cfg):
                    help="Comma list of model folders to average (default: the 5 spe500 splits)")
     p.add_argument("--peak_value", type=float, default=cfg.peak_value)
     p.add_argument("--min_distance", type=int, default=cfg.min_distance)
+    p.add_argument("--also_min_distance", default=",".join(str(d) for d in getattr(cfg, "also_min_distances", [])),
+                   help='Extra min_distance settings flagged in the same point file ("" = none)')
     p.add_argument("--tile_size", type=int, default=256, help="Core window size (px)")
     p.add_argument("--overlap", type=int, default=32, help="Window overlap (px)")
     p.add_argument("--out_subdir", default="inference", help="Output folder inside <ST_YEAR>/")
@@ -128,6 +135,48 @@ def check_weights(saved_dir, model_names):
     print(f"Weights verified against {sums_file}", flush=True)
 
 
+def multi_md_postprocess(ui, method, distances):
+    """Replacement for utils.inference._postprocess_confidence that finds peaks for several
+    min_distance settings on the same float heatmap and writes their union with flags.
+
+    Uses the original _tiled_peak_finding (256 px cores, 32 px overlap, as the original
+    postprocess does), so each flagged set equals a single-setting run exactly.
+    """
+    import numpy as np
+    import geopandas as gpd
+    import rasterio
+
+    def post(conf_map, transform, crs, output_path, min_distance, threshold_abs, threshold_rel):
+        width = conf_map.shape[1]
+        keys, vals, sets = [], [], {}
+        for d in distances:
+            idx, v = ui._tiled_peak_finding(conf_map=conf_map, input_size=256, overlap=32, min_distance=d,
+                                            threshold_abs=threshold_abs, threshold_rel=threshold_rel,
+                                            method=method)
+            k = (idx[:, 0].astype(np.int64) * width + idx[:, 1]) if len(idx) else np.empty(0, np.int64)
+            sets[d] = k
+            keys.append(k)
+            vals.append(np.asarray(v, dtype=np.float64).reshape(-1))
+            print(f"Peaks min_distance {d}: {len(k)}", flush=True)
+        allk, first = np.unique(np.concatenate(keys), return_index=True)
+        conf = np.concatenate(vals)[first]
+        rows, cols = allk // width, allk % width
+        data = {"conf": conf}
+        for d in distances:
+            data[f"md{d}"] = np.isin(allk, sets[d]).astype(np.int8)
+        if len(allk):
+            x, y = rasterio.transform.xy(transform, rows, cols)
+            gdf = gpd.GeoDataFrame(data, geometry=gpd.points_from_xy(x, y), crs=crs)
+        else:
+            gdf = gpd.GeoDataFrame({c: [] for c in data}, geometry=[], crs=crs)
+        vect_dir = os.path.dirname(output_path).replace("_raster", "_vect")
+        os.makedirs(vect_dir, exist_ok=True)
+        out = os.path.join(vect_dir, os.path.basename(os.path.splitext(output_path)[0]) + ".gpkg")
+        gdf.to_file(out, driver="GPKG", mode="w")
+        print(f"Saved {len(gdf)} points (union of min_distance {distances}) -> {out}", flush=True)
+    return post
+
+
 def check_points(gpkg, tile_tif):
     """Readable GeoPackage in the tile's CRS -> (ok, n_points, message)."""
     import pyogrio
@@ -185,7 +234,13 @@ def main():
 
     # Importing utils.inference sets mixed precision / XLA from the config, as in the original run
     import tensorflow as tf
+    import utils.inference as ui
     from utils.inference import run_tiled_inference
+    distances = [a.min_distance] + sorted({int(d) for d in a.also_min_distance.split(",") if d.strip()}
+                                          - {a.min_distance})
+    if len(distances) > 1:
+        ui._postprocess_confidence = multi_md_postprocess(ui, getattr(cfg, "peak_method", "combine"), distances)
+        print(f"Point files carry flags for min_distance {distances} (primary {a.min_distance})", flush=True)
     print(f"TensorFlow {tf.__version__}; GPUs: {[g.name for g in tf.config.list_physical_devices('GPU')]}", flush=True)
     if not tf.config.list_physical_devices("GPU"):
         sys.exit("No GPU visible; refusing to run inference on CPU.")
@@ -195,7 +250,8 @@ def main():
     models, info = build_models(cfg, model_names, cfg.saved_model_directory, a.tile_size + 2 * a.overlap)
     print(f"Loaded {len(models)} model(s) in {time.time() - t0:.1f}s", flush=True)
     run_info = {"time": pc.now_utc(), "host": socket.gethostname(), "config": cfg_name,
-                "peak_value": a.peak_value, "min_distance": a.min_distance, "peak_method": cfg.peak_method,
+                "peak_value": a.peak_value, "min_distance": a.min_distance, "min_distances_flagged": distances,
+                "peak_method": cfg.peak_method,
                 "tile_size": a.tile_size, "overlap": a.overlap, "models": info,
                 "models_id": hashlib.sha1(",".join(model_names).encode()).hexdigest()[:10]}
     with open(os.path.join(out, "run_info.json"), "w") as f:

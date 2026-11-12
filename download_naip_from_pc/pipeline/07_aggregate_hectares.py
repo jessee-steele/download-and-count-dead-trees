@@ -10,7 +10,8 @@ Replaces count_dead_trees_per_hectare/count_dead_trees_parallel.py for this pipe
   * the grid is EPSG:5070 snapped to multiples of 100 m (cell = [ix*100, (ix+1)*100) x
     [iy*100, (iy+1)*100)), so every state-year lands on the same cells;
   * output is a GeoTIFF only (no GeoPackage of cells);
-  * points are counted at the inference threshold (peak 0.35); n_trees_conf50 also
+  * points are the min_distance 1 peaks (--min_distance 2 counts the md2-flagged ones)
+    at the inference threshold (peak 0.35); n_trees_conf50 also
     counts conf >= 0.5, the extra filter the old script applied;
   * covered_frac = share of the cell inside processed quarter-quad cells (tiles with
     clipped points). Below 1 at the edge of the processed area, where the neighbouring
@@ -22,7 +23,7 @@ Replaces count_dead_trees_per_hectare/count_dead_trees_parallel.py for this pipe
   * acq_doy = day of year the NAIP image covering most of the cell was flown (the year
     is the state-year's); a quality flag for leaf-off / early-season flights.
 Outputs in <ST_YEAR>/hectares/:
-  hectares_<ST>_<YEAR>.tif        bands n_trees, n_trees_conf50, covered_frac, forest_frac,
+  hectares_<ST>_<YEAR>[_md<d>].tif  (suffix when --min_distance is not 1) bands n_trees, n_trees_conf50, covered_frac, forest_frac,
                                   acq_doy (float32, NaN = cell not covered by any processed tile;
                                   exact per-band min/max/mean/std stored as GDAL statistics)
   hectares_<ST>_<YEAR>_tiles.csv  which tiles were included (with acquisition date)
@@ -127,12 +128,35 @@ def write_band_stats(dst, arr):
                         STATISTICS_VALID_PERCENT=f"{100.0 * v.size / arr[b].size:.4g}")
 
 
+DEFAULT_MIN_DISTANCE = 1   # peak setting counted by default (config min_distance)
+LEGACY_MIN_DISTANCE = 2    # what point files without md flag columns were made with
+
+
+def select_min_distance(g, md, name=""):
+    """Keep the points of one peak min_distance setting.
+
+    Point files from 05_inference.py with --also_min_distance hold the union of several
+    settings with 0/1 columns md<d>; files from before 2026-11-12 hold only min_distance 2
+    peaks, no flags.
+    """
+    flags = [c for c in g.columns if c.startswith("md") and c[2:].isdigit()]
+    col = f"md{md}"
+    if col in g.columns:
+        return g[g[col] == 1]
+    if not flags and md == LEGACY_MIN_DISTANCE:
+        return g
+    raise SystemExit(f"{name}: no min_distance {md} points (flag columns: {flags or 'none'}); "
+                     f"rerun inference for this tile with --also_min_distance {md}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--state", required=True)
     ap.add_argument("--year", type=int, required=True)
     ap.add_argument("--root", default=pc.DEFAULT_ROOT)
     ap.add_argument("--inference_subdir", default="inference")
+    ap.add_argument("--min_distance", type=int, default=DEFAULT_MIN_DISTANCE,
+                    help="Count the peaks of this min_distance setting (output gets suffix _md<d> unless 1)")
     a = ap.parse_args()
 
     import importlib.util
@@ -151,11 +175,12 @@ def main():
     d_pts = os.path.join(p["base"], a.inference_subdir, "points_clipped")
     out_dir = os.path.join(p["base"], "hectares")
     os.makedirs(out_dir, exist_ok=True)
-    stem = os.path.join(out_dir, f"hectares_{st}_{a.year}")
+    sfx = "" if a.min_distance == DEFAULT_MIN_DISTANCE else f"_md{a.min_distance}"
+    stem = os.path.join(out_dir, f"hectares_{st}_{a.year}{sfx}")
     files = sorted(f for f in os.listdir(d_pts) if f.endswith(".gpkg") and not f.endswith(".part.gpkg"))
     if not files:
         sys.exit(f"No clipped point files in {d_pts}; run step 6 first.")
-    print(f"{st} {a.year}: {len(files)} clipped point files", flush=True)
+    print(f"{st} {a.year}: {len(files)} clipped point files; counting min_distance {a.min_distance} peaks", flush=True)
 
     man = pd.read_csv(p["manifest"], dtype=str).set_index("system_index")
     acq = pd.to_datetime(man["acq_date"])
@@ -168,7 +193,7 @@ def main():
         cov = coverage(qq_polygon_5070(sid, clip.qq_cell))
         doy = float(acq[sid].dayofyear) if sid in acq.index else np.nan
         cov_parts.append(pd.DataFrame({"ix": cov[0], "iy": cov[1], "covered_frac": cov[2], "acq_doy": doy}))
-        g = gpd.read_file(os.path.join(d_pts, fname))
+        g = select_min_distance(gpd.read_file(os.path.join(d_pts, fname)), a.min_distance, fname)
         n = len(g)
         if n:
             g = g.to_crs(GRID_CRS)
@@ -231,6 +256,7 @@ def main():
         dst.write(arr)
         dst.descriptions = tuple(bands)
         write_band_stats(dst, arr)
+        dst.update_tags(PEAK_MIN_DISTANCE=str(a.min_distance))
     os.replace(tmp, stem + ".tif")
     pd.DataFrame(tiles).to_csv(stem + "_tiles.csv", index=False)
 

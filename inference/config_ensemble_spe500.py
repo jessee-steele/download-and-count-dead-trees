@@ -34,7 +34,12 @@ ensemble_models = [_name.format(k) for k in range(1, 6)]
 
 # --- peak finding on the averaged heatmap ---
 peak_method = "peak"
-min_distance = 2
+# Primary setting min_distance 1 (2026-11-12: on the 137 test patches the ensemble gave
+# F1 0.783 vs 0.780 and predicted/labelled trees 0.975 vs 0.922 for min_distance 1 vs 2;
+# see evaluation/). Point files also flag the min_distance 2 peaks: 05_inference.py writes
+# the union with 0/1 columns md1, md2; steps 6-8 count one setting (default 1).
+min_distance = 1
+also_min_distances = [2]
 peak_value = 0.35
 
 # --- outputs read by utils/inference.py ---

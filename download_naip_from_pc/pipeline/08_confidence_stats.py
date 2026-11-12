@@ -76,6 +76,7 @@ def main():
     ap.add_argument("--year", type=int, required=True)
     ap.add_argument("--root", default=pc.DEFAULT_ROOT)
     ap.add_argument("--inference_subdir", default="inference")
+    ap.add_argument("--min_distance", type=int, default=1, help="Peak setting to summarise (as step 7)")
     a = ap.parse_args()
 
     import numpy as np
@@ -87,8 +88,9 @@ def main():
     st = a.state.upper()
     p = pc.paths(a.root, st, a.year)
     d_pts = os.path.join(p["base"], a.inference_subdir, "points_clipped")
-    hect_tif = os.path.join(p["base"], "hectares", f"hectares_{st}_{a.year}.tif")
-    out_tif = os.path.join(p["base"], "hectares", f"conf_stats_{st}_{a.year}.tif")
+    sfx = "" if a.min_distance == h7.DEFAULT_MIN_DISTANCE else f"_md{a.min_distance}"
+    hect_tif = os.path.join(p["base"], "hectares", f"hectares_{st}_{a.year}{sfx}.tif")
+    out_tif = os.path.join(p["base"], "hectares", f"conf_stats_{st}_{a.year}{sfx}.tif")
     if not os.path.exists(hect_tif):
         sys.exit(f"No hectare GeoTIFF at {hect_tif}; run step 7 first.")
 
@@ -109,7 +111,7 @@ def main():
     keys, confs = [], []
     n_pts = n_off = 0
     for k, fname in enumerate(files, 1):
-        g = gpd.read_file(os.path.join(d_pts, fname), columns=["conf"])
+        g = h7.select_min_distance(gpd.read_file(os.path.join(d_pts, fname)), a.min_distance, fname)
         if len(g):
             g = g.to_crs(GRID_CRS)
             ix = np.floor(g.geometry.x.to_numpy() / CELL).astype(np.int64)   # same as step 7
