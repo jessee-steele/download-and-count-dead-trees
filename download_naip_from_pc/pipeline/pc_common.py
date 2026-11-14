@@ -115,6 +115,7 @@ def append_ledger(ledger_csv, row):
 NODATA_FRAC_THRESHOLD = 0.03   # a band with >3% NoData while another band is valid -> bad
 UNIFORM_TOLERANCE = 0.02       # band NoData fractions within 2% of each other -> consistent
 EMPTY_THRESHOLD = 0.99         # >=99% NoData in every band -> empty tile
+NIR_ZERO_MAX = 0.25            # extra NIR-only zeros accepted (real zero NIR, e.g. water), share of pixels
 
 
 def validate_tif(path, expected_scale=None):
@@ -151,7 +152,16 @@ def validate_tif(path, expected_scale=None):
     if (max(fracs) - min(fracs)) >= UNIFORM_TOLERANCE and \
             any(f > NODATA_FRAC_THRESHOLD for f in fracs) and \
             any(f <= NODATA_FRAC_THRESHOLD for f in fracs):
-        info["message"] = "inconsistent NoData across bands: " + ",".join(f"{f:.3f}" for f in fracs)
+        msg = ",".join(f"{f:.3f}" for f in fracs)
+        # Some older tiles (OR 2012, 1 m) have real zero NIR values (water / deep shadow) where
+        # R, G, B are valid; with NoData = 0 these read as NIR-only NoData. Accept when R, G, B
+        # agree and only NIR has extra zeros (up to NIR_ZERO_MAX); anything else is still bad.
+        rgb = fracs[:3]
+        if len(fracs) == 4 and max(rgb) - min(rgb) < UNIFORM_TOLERANCE and \
+                fracs[3] > max(rgb) and fracs[3] - max(rgb) <= NIR_ZERO_MAX:
+            info["message"] = "ok (NIR-only zeros: " + msg + ")"
+            return True, info
+        info["message"] = "inconsistent NoData across bands: " + msg
         return False, info
     info["message"] = "ok"
     return True, info
