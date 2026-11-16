@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Step 11 (PC) - Aggregate a 100 m hectare map (step 7, 9 or 10 output) to coarse cells (e.g. 5 km, 10 km).
+Step 11 (PC) - Aggregate a 100 m hectare map (step 7, 9 or 10 output) to coarse cells (default 1, 5 and 10 km).
 
 Input: a GeoTIFF on the 100 m EPSG:5070 hectare grid with bands named as in step 7
 (n_trees, n_trees_conf50, covered_frac, forest_frac, acq_doy; optional n_maps, year_mean
@@ -50,7 +50,7 @@ OUT_BANDS = ["n_trees", "n_trees_conf50", "covered_ha", "covered_frac", "in_boun
              "trees_per_forest_ha", "acq_doy", "year_mean", "multi_map_frac"]
 
 
-def aggregate(inp, out, cell_km, boundary, min_covered_frac, min_forest_ha, strip_cells):
+def aggregate(inp, out, cell_km, boundary, min_covered_frac, min_forest_ha, strip_rows):
     import numpy as np
     import rasterio
     from rasterio.features import geometry_mask
@@ -60,6 +60,7 @@ def aggregate(inp, out, cell_km, boundary, min_covered_frac, min_forest_ha, stri
     t0 = time.time()
     k = int(round(cell_km * 1000 / FINE))            # fine cells per coarse cell side
     C = k * FINE
+    strip_cells = max(1, strip_rows // k)        # coarse rows per read strip
     with rasterio.open(inp) as src:
         if src.crs.to_epsg() != 5070 or abs(src.transform.a - FINE) > 1e-6 or abs(src.transform.e + FINE) > 1e-6:
             sys.exit(f"{inp}: expected the 100 m EPSG:5070 hectare grid")
@@ -175,7 +176,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default=pc.DEFAULT_ROOT)
     ap.add_argument("--input", default="", help="Default <root>/_merged/hectares_merged_md1_clipped.tif")
-    ap.add_argument("--cell_km", default="5,10", help="Comma list of coarse cell sizes in km (multiples of 0.1)")
+    ap.add_argument("--cell_km", default="1,5,10", help="Comma list of coarse cell sizes in km (multiples of 0.1)")
     ap.add_argument("--boundary", default="",
                     help="Polygon for in_boundary_frac (default: the dissolved target-state boundary if it exists)")
     ap.add_argument("--no_boundary", action="store_true")
@@ -183,7 +184,7 @@ def main():
                     help="Densities NaN below this imaged share of the coarse cell")
     ap.add_argument("--min_forest_ha", type=float, default=10.0, help="trees_per_forest_ha NaN below this forest area")
     ap.add_argument("--out_dir", default="")
-    ap.add_argument("--strip_cells", type=int, default=8, help="Coarse rows per read strip (memory)")
+    ap.add_argument("--strip_rows", type=int, default=800, help="Fine (100 m) rows per read strip (memory)")
     ap.add_argument("--overwrite", action="store_true")
     a = ap.parse_args()
 
@@ -205,7 +206,7 @@ def main():
         out = os.path.join(out_dir, f"{os.path.splitext(os.path.basename(inp))[0]}_{km:g}km.tif")
         if os.path.exists(out) and not a.overwrite:
             sys.exit(f"{out} exists; use --overwrite")
-        aggregate(inp, out, km, bnd, a.min_covered_frac, a.min_forest_ha, a.strip_cells)
+        aggregate(inp, out, km, bnd, a.min_covered_frac, a.min_forest_ha, a.strip_rows)
 
 
 if __name__ == "__main__":
