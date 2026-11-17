@@ -69,6 +69,7 @@ SUB = 10.0                  # sub-cell size (m)
 CELL = 100.0
 K = int(CELL / SUB)
 READ_TRIES = 6                # attempts per asset read (storage throttling)
+BAD_SCENES = set()            # scenes that failed all retries in this process: skipped at once afterwards
 MAX_CLOUD = 90              # scene cloud cover filter (%), drops fully cloudy scenes only
 FIELDS = ["nirv_m", "savi_m", "nirv_s", "savi_s"]
 LEDGER_FIELDS = ["time", "system_index", "status", "n_items_matched", "n_items_summer", "n_cells", "seconds", "message"]
@@ -111,6 +112,8 @@ def read_item(item, dst_tr, W, H):
     from rasterio.enums import Resampling
     from rasterio.vrt import WarpedVRT
     import planetary_computer
+    if item.id in BAD_SCENES:
+        raise rasterio.errors.RasterioIOError(f"{item.id} already unreadable in this task")
     out = {}
     with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="5", GDAL_HTTP_RETRY_DELAY="2",
                       CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.TIF", GDAL_HTTP_RETRY_CODES="ALL"):
@@ -129,6 +132,7 @@ def read_item(item, dst_tr, W, H):
                     break
                 except rasterio.errors.RasterioIOError:
                     if attempt == READ_TRIES - 1:
+                        BAD_SCENES.add(item.id)
                         raise
                     time.sleep(10 * (attempt + 1) + 5 * np.random.random())
     qa = out["qa_pixel"]
