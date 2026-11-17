@@ -6,6 +6,11 @@ Source: Planetary Computer `landsat-c2-l2` (Collection 2 Level-2 surface reflect
 5, 7, 8, 9; Tier 1 only), assets red, nir08 (reflectance = DN * 0.0000275 - 0.2, valid 0..1)
 and qa_pixel (USGS CFMask flags). An observation is masked where qa_pixel has fill, dilated
 cloud, cirrus, cloud, cloud shadow or snow set (bits 0-5).
+Sensor harmonisation: TM (L5) and ETM+ (L7) red and NIR surface reflectance are converted to
+OLI-equivalent before the indices (Roy et al. 2016, Remote Sens. Environ. 185:57-70, Table 2,
+OLS surface-reflectance coefficients: OLI = a + b * ETM+; red a 0.0061 b 0.9047, NIR a 0.0412
+b 0.8462; applied to TM as well, as is common). Landsat 7 is not used from 2022 on (orbit
+drift and lowering; L8 + L9 give enough looks); for 2017-2021 its share is in oli_frac_*.
 
 Per pixel and observation:
   NIRv = NDVI * NIR = (NIR - Red) / (NIR + Red) * NIR          (Badgley et al. 2017)
@@ -31,6 +36,11 @@ the same grid (transform, size) as hectares/hectares_<ST>_<YEAR>.tif, bands:
   n_clear_matched, n_clear_summer        mean number of clear observations per pixel
   mean_dt_days                            mean |observation date - NAIP date| of the matched obs
   widened_frac                            share of the matched values that needed +-32 days
+  oli_frac_matched, oli_frac_summer       share of the clear observations behind each value that
+                                          came from OLI (Landsat 8/9) rather than TM/ETM+
+  n_tiles                                 number of NAIP tiles contributing (2 on QQ lines: the
+                                          cell is the area-weighted mean of both tiles' parts,
+                                          each matched to its own NAIP date)
 """
 import argparse
 import csv
@@ -48,6 +58,10 @@ COLLECTION = "landsat-c2-l2"
 PLATFORMS = ["landsat-5", "landsat-7", "landsat-8", "landsat-9"]
 QA_MASK = 0b111111          # fill, dilated cloud, cirrus, cloud, shadow, snow
 SCALE, OFFSET = 0.0000275, -0.2
+ETM_TO_OLI = {"red": (0.9047, 0.0061), "nir08": (0.8462, 0.0412)}   # Roy et al. 2016, SR OLS: OLI = b*x + a
+PRE_OLI = ("landsat-5", "landsat-7")
+OLI = ("landsat-8", "landsat-9")
+L7_LAST = dt.date(2021, 12, 31)       # Landsat 7 used up to this date
 L_SAVI = 0.5
 WIN, WIN_WIDE = 16, 32
 SUB = 10.0                  # sub-cell size (m)
@@ -80,7 +94,8 @@ def search(bbox_ll, start, end):
             items = cat.search(collections=[COLLECTION], bbox=bbox_ll, datetime=f"{start}/{end}",
                                query={"platform": {"in": PLATFORMS}, "eo:cloud_cover": {"lt": MAX_CLOUD},
                                       "landsat:collection_category": {"eq": "T1"}}).item_collection()
-            return list(items)
+            return [it for it in items
+                    if not (it.properties["platform"] == "landsat-7" and it.datetime.date() > L7_LAST)]
         except Exception:
             if attempt == 4:
                 raise
@@ -104,8 +119,11 @@ def read_item(item, dst_tr, W, H):
     qa = out["qa_pixel"]
     r = out["red"].astype(np.float32) * SCALE + OFFSET
     n = out["nir08"].astype(np.float32) * SCALE + OFFSET
-    ok = ((qa & QA_MASK) == 0) & (out["red"] > 0) & (out["nir08"] > 0) & (r >= 0) & (r <= 1) & (n >= 0) & (n <= 1) \
-        & ((n + r) > 0)
+    ok = ((qa & QA_MASK) == 0) & (out["red"] > 0) & (out["nir08"] > 0) & (r >= 0) & (r <= 1) & (n >= 0) & (n <= 1)
+    if item.properties["platform"] in PRE_OLI:          # TM / ETM+ -> OLI-equivalent reflectance
+        (br, ar), (bn, an) = ETM_TO_OLI["red"], ETM_TO_OLI["nir08"]
+        r, n = br * r + ar, bn * n + an
+    ok &= (n + r) > 0
     with np.errstate(invalid="ignore", divide="ignore"):
         nirv = np.where(ok, (n - r) / (n + r) * n, np.nan).astype(np.float32)
         savi = np.where(ok, (1 + L_SAVI) * (n - r) / (n + r + L_SAVI), np.nan).astype(np.float32)
@@ -145,28 +163,35 @@ def process_tile(sid, acq_date, out_path, clip, threads):
                 warnings.simplefilter("ignore", RuntimeWarning)
                 nv = np.nanmean(np.stack([a[0] for a in arrs]), axis=0)
                 sv = np.nanmean(np.stack([a[1] for a in arrs]), axis=0)
-            obs.append((g[1], nv, sv))
+            obs.append((g[1], nv, sv, g[0] in OLI))
     shape = (H, W)
 
     def composite(sel):
+        """median NIRv, median SAVI, n clear, share of the clear obs from OLI (per pixel)."""
         if not sel:
-            return np.full(shape, np.nan, np.float32), np.full(shape, np.nan, np.float32), np.zeros(shape, np.int16)
+            nan = np.full(shape, np.nan, np.float32)
+            return nan, nan, np.zeros(shape, np.int16), nan
         nv = np.stack([obs[i][1] for i in sel])
         sv = np.stack([obs[i][2] for i in sel])
-        with warnings.catch_warnings():
+        fin = np.isfinite(nv)
+        isoli = np.array([obs[i][3] for i in sel])[:, None, None]
+        nfin = fin.sum(0)
+        with warnings.catch_warnings(), np.errstate(invalid="ignore", divide="ignore"):
             warnings.simplefilter("ignore", RuntimeWarning)
-            return np.nanmedian(nv, 0), np.nanmedian(sv, 0), np.isfinite(nv).sum(0).astype(np.int16)
+            return (np.nanmedian(nv, 0), np.nanmedian(sv, 0), nfin.astype(np.int16),
+                    np.where(nfin > 0, (fin & isoli).sum(0) / nfin, np.nan).astype(np.float32))
 
     dts = np.array([(o[0] - d0).days for o in obs]) if obs else np.array([])
     s16 = [i for i, d in enumerate(dts) if abs(d) <= WIN]
     s32 = [i for i, d in enumerate(dts) if abs(d) <= WIN_WIDE]
     ssum = [i for i, o in enumerate(obs) if dt.date(yr, 7, 1) <= o[0] <= dt.date(yr, 8, 31)]
-    n16, s16v, c16 = composite(s16)
-    n32, s32v, c32 = composite(s32)
+    n16, s16v, c16, o16 = composite(s16)
+    n32, s32v, c32, o32 = composite(s32)
     widened = (c16 == 0) & (c32 > 0)
     nirv_m = np.where(widened, n32, n16)
     savi_m = np.where(widened, s32v, s16v)
     ncl_m = np.where(widened, c32, c16)
+    oli_m = np.where(widened, o32, o16)
     # mean |dt| over the observations actually used per pixel
     def mean_dt(sel):
         if not sel:
@@ -176,7 +201,7 @@ def process_tile(sid, acq_date, out_path, clip, threads):
         with np.errstate(invalid="ignore", divide="ignore"):
             return (fin * w).sum(0) / fin.sum(0)
     mdt = np.where(widened, mean_dt(s32), mean_dt(s16))
-    nirv_s, savi_s, ncl_s = composite(ssum)
+    nirv_s, savi_s, ncl_s, oli_s = composite(ssum)
 
     # aggregate 10 m -> 100 m, inside the QQ cell only
     def bs(a):
@@ -192,6 +217,9 @@ def process_tile(sid, acq_date, out_path, clip, threads):
     rec["ncl_s_sum"] = bs(np.where(inside, ncl_s, 0).astype(np.float32))
     rec["dt_sum"] = bs(np.where(okm, mdt, 0).astype(np.float64))
     rec["wid_n"] = bs((okm & widened).astype(np.float32))
+    rec["oli_m_sum"] = bs(np.where(okm, oli_m, 0).astype(np.float32))
+    oks = inside & np.isfinite(nirv_s)
+    rec["oli_s_sum"] = bs(np.where(oks, oli_s, 0).astype(np.float32))
     keep = rec["inside"] > 0
     rr, cc = np.nonzero(keep)
     ix = (X0 / CELL + cc).astype(np.int64)
@@ -266,8 +294,9 @@ def run_merge(a):
     ix0 = int(round(tr.c / CELL))
     iyt = int(round(tr.f / CELL))           # top edge in cells; row = iyt - 1 - iy
     keys = ["inside", "nirv_m_sum", "nirv_m_n", "savi_m_sum", "savi_m_n", "nirv_s_sum", "nirv_s_n",
-            "savi_s_sum", "savi_s_n", "ncl_m_sum", "ncl_s_sum", "dt_sum", "wid_n"]
+            "savi_s_sum", "savi_s_n", "ncl_m_sum", "ncl_s_sum", "dt_sum", "wid_n", "oli_m_sum", "oli_s_sum"]
     acc = {k: np.zeros(Hd * Wd) for k in keys}
+    acc["n_tiles"] = np.zeros(Hd * Wd)
     outside = 0
     for f in files:
         z = np.load(f)
@@ -278,6 +307,7 @@ def run_merge(a):
         lin = r[ok] * Wd + c[ok]
         for k in keys:
             np.add.at(acc[k], lin, z[k][ok])
+        np.add.at(acc["n_tiles"], lin, 1.0)
     A = {k: v.reshape(Hd, Wd) for k, v in acc.items()}
     with np.errstate(invalid="ignore", divide="ignore"):
         ins = A["inside"]
@@ -287,6 +317,8 @@ def run_merge(a):
             "valid_frac_matched": A["nirv_m_n"] / ins, "valid_frac_summer": A["nirv_s_n"] / ins,
             "n_clear_matched": A["ncl_m_sum"] / ins, "n_clear_summer": A["ncl_s_sum"] / ins,
             "mean_dt_days": A["dt_sum"] / A["nirv_m_n"], "widened_frac": A["wid_n"] / A["nirv_m_n"],
+            "oli_frac_matched": A["oli_m_sum"] / A["nirv_m_n"], "oli_frac_summer": A["oli_s_sum"] / A["nirv_s_n"],
+            "n_tiles": A["n_tiles"],
         }
     names = list(bands)
     arr = np.full((len(names), Hd, Wd), np.nan, np.float32)
@@ -307,7 +339,8 @@ def run_merge(a):
                                 STATISTICS_VALID_PERCENT=f"{100.0 * v.size / arr[b].size:.4g}")
         dst.update_tags(SOURCE=COLLECTION, PLATFORMS=",".join(PLATFORMS), TIER="T1", QA_MASK_BITS="0-5",
                         WINDOW_DAYS=f"+-{WIN} (widened +-{WIN_WIDE})", SUMMER="Jul 1 - Aug 31", L_SAVI=str(L_SAVI),
-                        NIRV="NDVI*NIR", COMPOSITE="per-pixel median of clear overpasses")
+                        NIRV="NDVI*NIR", COMPOSITE="per-pixel median of clear overpasses",
+                        HARMONIZATION="TM/ETM+ red,NIR -> OLI (Roy et al. 2016 SR OLS)", L7_USED_UNTIL=str(L7_LAST))
     os.replace(out + ".part.tif", out)
     has = np.isfinite(arr[0])
     print(f"cells with matched NIRv {has.sum():,}; cells outside the template {outside}", flush=True)
