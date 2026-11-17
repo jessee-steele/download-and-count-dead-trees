@@ -20,7 +20,8 @@ Two composites per NAIP tile (per-pixel MEDIAN over clear observations):
            acq_date); where a pixel has none, +-32 days ("widened")
   summer   observations 1 July - 31 August of the NAIP year
 Scenes of the same platform and date (overlapping WRS rows) are averaged first, so one
-overpass counts once.
+overpass counts once. A scene that cannot be read after READ_TRIES attempts is left out of
+that tile and listed in the ledger message ("unreadable scenes skipped").
 
 Grid: each scene is read (nearest neighbour) onto a 10 m EPSG:5070 grid aligned with the
 100 m hectare grid of step 7, restricted to the tile's own quarter-quad cell (like the
@@ -171,8 +172,16 @@ def process_tile(sid, acq_date, out_path, clip, threads):
     with ThreadPoolExecutor(threads) as ex:
         reads = {it.id: f for it, f in ((it, ex.submit(read_item, it, tr, W, H)) for g in keys for it in groups[g])}
         obs = []
+        skipped = []
         for g in keys:
-            arrs = [reads[it.id].result() for it in groups[g]]
+            arrs = []
+            for it in groups[g]:
+                try:
+                    arrs.append(reads[it.id].result())
+                except Exception as e:      # unreadable scene after all retries: leave it out, record it
+                    skipped.append(f"{it.id} ({type(e).__name__})")
+            if not arrs:
+                continue
             with np.errstate(invalid="ignore"), warnings.catch_warnings():
                 warnings.simplefilter("ignore", RuntimeWarning)
                 nv = np.nanmean(np.stack([a[0] for a in arrs]), axis=0)
@@ -240,7 +249,7 @@ def process_tile(sid, acq_date, out_path, clip, threads):
     iy = (Y1 / CELL - 1 - rr).astype(np.int64)
     np.savez_compressed(out_path + ".part.npz", ix=ix, iy=iy, **{k: v[keep] for k, v in rec.items()})
     os.replace(out_path + ".part.npz", out_path)
-    return len(s32), len(ssum), int(keep.sum())
+    return len(s32), len(ssum), int(keep.sum()), skipped
 
 
 def run_chunk(a):
@@ -271,12 +280,13 @@ def run_chunk(a):
         row = {"time": pc.now_utc(), "system_index": sid}
         try:
             d0 = pd.Timestamp(r.acq_date).date()
-            nm, ns, nc = process_tile(sid, d0, out, clip, a.threads)
+            nm, ns, nc, skipped = process_tile(sid, d0, out, clip, a.threads)
             row.update(status="done", n_items_matched=nm, n_items_summer=ns, n_cells=nc,
-                       seconds=round(time.time() - t0, 1), message="ok")
+                       seconds=round(time.time() - t0, 1),
+                       message="ok" if not skipped else ("ok; unreadable scenes skipped: " + "; ".join(skipped))[:500])
             n_ok += 1
             print(f"[{k}/{len(rows)}] {sid} ok: {nm} overpasses within +-{WIN_WIDE} d, {ns} in Jul-Aug, "
-                  f"{nc} cells, {time.time() - t0:.0f}s", flush=True)
+                  f"{nc} cells, {time.time() - t0:.0f}s" + (f"; SKIPPED unreadable: {skipped}" if skipped else ""), flush=True)
         except Exception as e:
             row.update(status="failed", seconds=round(time.time() - t0, 1), message=f"{type(e).__name__}: {e}"[:500])
             n_fail += 1
