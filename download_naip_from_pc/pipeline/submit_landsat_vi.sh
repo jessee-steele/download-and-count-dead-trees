@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 source pipeline_config.sh
 THROTTLE=$1; shift
 LOGS="$HOME/download-and-count-dead-trees/claude_logs/pc"
-prev=""
+prev="${AFTER:-}"   # optional: job id the first array waits for (AFTER=123 ./submit_landsat_vi.sh ...)
 for sy in "$@"; do
   st=${sy%_*}; yr=${sy#*_}
   man="$NAIP_ROOT/$sy/manifest.csv"
