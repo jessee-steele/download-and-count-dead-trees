@@ -21,5 +21,5 @@ if [ "${MERGE:-0}" = 1 ]; then
 else
   echo "Landsat VI ${STATE} ${YEAR} chunk ${SLURM_ARRAY_TASK_ID} on $(hostname) at $(date)"
   "$PYTHON" -u "$PIPELINE_DIR/12_landsat_vi.py" --state "$STATE" --year "$YEAR" --root "$NAIP_ROOT" \
-      --chunk "$SLURM_ARRAY_TASK_ID" --chunk_size "$CHUNK_SIZE" --threads 8
+      --chunk "$SLURM_ARRAY_TASK_ID" --chunk_size "$CHUNK_SIZE" --threads 4
 fi

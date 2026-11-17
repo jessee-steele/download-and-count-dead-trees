@@ -67,6 +67,7 @@ WIN, WIN_WIDE = 16, 32
 SUB = 10.0                  # sub-cell size (m)
 CELL = 100.0
 K = int(CELL / SUB)
+READ_TRIES = 6                # attempts per asset read (storage throttling)
 MAX_CLOUD = 90              # scene cloud cover filter (%), drops fully cloudy scenes only
 FIELDS = ["nirv_m", "savi_m", "nirv_s", "savi_s"]
 LEDGER_FIELDS = ["time", "system_index", "status", "n_items_matched", "n_items_summer", "n_cells", "seconds", "message"]
@@ -108,14 +109,27 @@ def read_item(item, dst_tr, W, H):
     import rasterio
     from rasterio.enums import Resampling
     from rasterio.vrt import WarpedVRT
+    import planetary_computer
     out = {}
     with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="5", GDAL_HTTP_RETRY_DELAY="2",
-                      CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.TIF"):
+                      CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.TIF", GDAL_HTTP_RETRY_CODES="ALL"):
         for name, nod in (("red", 0), ("nir08", 0), ("qa_pixel", 1)):
-            with rasterio.open(item.assets[name].href) as s, \
-                    WarpedVRT(s, crs="EPSG:5070", transform=dst_tr, width=W, height=H,
-                              resampling=Resampling.nearest, src_nodata=nod, nodata=nod) as v:
-                out[name] = v.read(1)
+            # The storage sometimes answers with an error page under load (rasterio then reports
+            # "not recognized as being in a supported file format" or "Read failed"): retry with
+            # back-off and a freshly signed URL.
+            for attempt in range(READ_TRIES):
+                try:
+                    href = item.assets[name].href if attempt == 0 else \
+                        planetary_computer.sign(item.assets[name].href.split("?")[0])
+                    with rasterio.open(href) as s, \
+                            WarpedVRT(s, crs="EPSG:5070", transform=dst_tr, width=W, height=H,
+                                      resampling=Resampling.nearest, src_nodata=nod, nodata=nod) as v:
+                        out[name] = v.read(1)
+                    break
+                except rasterio.errors.RasterioIOError:
+                    if attempt == READ_TRIES - 1:
+                        raise
+                    time.sleep(10 * (attempt + 1) + 5 * np.random.random())
     qa = out["qa_pixel"]
     r = out["red"].astype(np.float32) * SCALE + OFFSET
     n = out["nir08"].astype(np.float32) * SCALE + OFFSET
