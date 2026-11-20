@@ -27,9 +27,10 @@ STAC_URL = "https://planetarycomputer.microsoft.com/api/stac/v1"
 COLLECTION = "naip"
 PC_FIRST_YEAR = 2010            # PC's NAIP collection covers 2010 onward
 
-# ---- NLCD 2008 forest mask (exported once from Earth Engine, see 00_export_nlcd_forest.py)
+# ---- NLCD 2008 forest mask (exported once from Earth Engine, see 00_export_nlcd.py)
 NLCD_IMAGE = "USGS/NLCD_RELEASES/2019_REL/NLCD/2008"   # same image as the EE pipeline
 FOREST_CLASSES = [41, 42, 43, 90]
+WATER_CLASSES = [11]           # NLCD Open Water (12 = perennial ice/snow, 95 = emergent wetlands not included)
 MASK_FOREST, MASK_OTHER, MASK_NODATA = 2, 1, 0         # values in the exported mask
 NON_CONUS = {"AK", "HI", "PR", "VI", "GU", "AS", "MP"}
 
@@ -61,6 +62,11 @@ def paths(root, state, year):
 
 def mask_path(root, state):
     return os.path.join(root, "_reference", "nlcd2008_forest", f"{state.upper()}.tif")
+
+
+def landcover_path(root, state):
+    """Full NLCD 2008 land-cover classes (uint8, 0 = no data) on NLCD's 30 m grid."""
+    return os.path.join(root, "_reference", "nlcd2008_landcover", f"{state.upper()}.tif")
 
 
 def tile_path(tiles_dir, system_index):

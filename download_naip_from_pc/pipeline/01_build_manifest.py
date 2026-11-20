@@ -6,7 +6,7 @@ Lists the PC NAIP items flown for the state in the given year (PC tags each item
 with the state whose flight it belongs to, so neighbouring states' border tiles
 are not included), keeps one item per quarter-quad (flight closest to peak growing
 season, July 15), and measures NLCD 2008 forest inside each item footprint using
-the local mask from 00_export_nlcd_forest.py. A tile is marked for download if its
+the local mask from 00_export_nlcd.py. A tile is marked for download if its
 footprint overlaps at least one forest pixel AND its forest fraction is at least
 --min_forest_frac.
 

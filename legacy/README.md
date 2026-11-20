@@ -6,4 +6,4 @@
 
 The Earth Engine NAIP download pipeline (`../download_naip_from_gee/`) is also superseded by the
 Planetary Computer pipeline but stays in place: its `keys/` (Earth Engine service account) are
-still read by `download_naip_from_pc/pipeline/00_export_nlcd_forest.py`. See its LEGACY.md.
+still read by `download_naip_from_pc/pipeline/00_export_nlcd.py`. See its LEGACY.md.

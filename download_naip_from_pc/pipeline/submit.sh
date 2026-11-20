@@ -9,7 +9,8 @@
 #   ./submit.sh status [targets.csv]              one-line status per state-year
 #   ./submit.sh years ST [ST ...]                 which NAIP years Planetary Computer has (2010+)
 # One state / state-year:
-#   ./submit.sh nlcd ST [ST ...]                  one-time NLCD 2008 forest mask export (Earth Engine)
+#   ./submit.sh nlcd [--landcover] ST [ST ...]    one-time NLCD 2008 forest mask (or land-cover classes)
+#                                                 export from Earth Engine
 #   ./submit.sh manifest ST YEAR [--overwrite]    step 1: build the tile manifest
 #   ./submit.sh download ST YEAR [--chunks SPEC]  step 2: download array (+ step 3 verify; no 5-7)
 #                                                 SPEC limits it to some chunks, e.g. 0 or 0-3,7
@@ -27,6 +28,9 @@
 #   ./submit.sh merge [--product landsat_vi] [args]   step 9: merge state maps (newest year per state)
 #   ./submit.sh boundary [--input TIF] [args]     step 10: clip a map to the state boundary
 #   ./submit.sh coarse [--input TIF] [args]       step 11: aggregate a 100 m map to 1 and 5 km
+#   ./submit.sh landcover [--template TIF | --state ST --year YEAR] [args]
+#                                                 step 13: water_frac per hectare from NLCD 2008
+#                                                 (needs ./submit.sh nlcd --landcover first)
 #                                                 (args are passed to the python script; --help there)
 #
 # Only one PC download array and one inference array run at a time (new ones wait for
@@ -39,7 +43,7 @@ SELF="$(readlink -f "$0")"
 source "$(dirname "$SELF")/pipeline_config.sh"
 P=$JOB_PREFIX
 
-usage() { sed -n '2,35p' "$SELF"; exit 1; }
+usage() { sed -n '2,39p' "$SELF"; exit 1; }
 [ $# -ge 1 ] || usage
 STEP=$1; shift
 
@@ -75,9 +79,9 @@ work_needed() {  # ST YEAR -> "<inference chunk spec or -> <need_clip> <need_hec
   ( load_python; "$PYTHON" "$PIPELINE_DIR/04_status.py" --root "$NAIP_ROOT" --work "$1" "$2" --chunk_size "$CHUNK_SIZE" )
 }
 
-submit_nlcd() {  # "ST ST ..." -> job id
+submit_nlcd() {  # "ST ST ..." [product] -> job id
   sbatch "${COMMON[@]}" --job-name="${P}_nlcd" --output="$(logdir_of _reference)/%x_%j.out" \
-    --export=ALL,STATES="$1" "$PIPELINE_DIR/jobs/nlcd.sbatch"
+    --export=ALL,STATES="$1",PRODUCT="${2:-forest}" "$PIPELINE_DIR/jobs/nlcd.sbatch"
 }
 
 submit_verify() {  # ST YEAR [dependency-job-id]
@@ -190,11 +194,13 @@ case "$STEP" in
     ;;
 
   nlcd)
+    PRODUCT=forest
+    [ "${1:-}" = "--landcover" ] && { PRODUCT=landcover; shift; }
     [ $# -ge 1 ] || usage
     STATES=$(tr 'a-z' 'A-Z' <<<"$*")
     [ -x "$EE_PYTHON" ] || { echo "EE env missing: $EE_PYTHON"; exit 1; }
-    JID=$(submit_nlcd "$STATES")
-    echo "Submitted NLCD 2008 mask export $JID for: $STATES  (log: $LOG_ROOT/_reference/${P}_nlcd_${JID}.out)"
+    JID=$(submit_nlcd "$STATES" "$PRODUCT")
+    echo "Submitted NLCD 2008 $PRODUCT export $JID for: $STATES  (log: $LOG_ROOT/_reference/${P}_nlcd_${JID}.out)"
     ;;
 
   run)
@@ -325,12 +331,13 @@ case "$STEP" in
     exec "$(dirname "$SELF")/submit_landsat_vi.sh" "$TH" "$@"
     ;;
 
-  boundaries|merge|boundary|coarse)
+  boundaries|merge|boundary|coarse|landcover)
     case $STEP in
       boundaries) JOB=state_boundaries.sbatch; LD="$LOG_ROOT/_reference" ;;
       merge)      JOB=merge.sbatch;            LD="$LOG_ROOT/_merged" ;;
       boundary)   JOB=clip_boundary.sbatch;    LD="$LOG_ROOT/_merged" ;;
       coarse)     JOB=aggregate_coarse.sbatch; LD="$LOG_ROOT/_merged" ;;
+      landcover)  JOB=landcover_fraction.sbatch; LD="$LOG_ROOT/_merged" ;;
     esac
     mkdir -p "$LD"
     JID=$(sbatch "${COMMON[@]}" --output="$LD/%x_%j.out" "$PIPELINE_DIR/jobs/$JOB" "$@")

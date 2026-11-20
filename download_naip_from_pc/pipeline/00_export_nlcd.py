@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """
-One-time export of the NLCD 2008 forest mask for a state, from Earth Engine.
+One-time export of NLCD 2008 rasters for a state, from Earth Engine.
 
 The original (non-annual) NLCD 2008 is no longer downloadable from USGS/MRLC,
 but Earth Engine still hosts it, and it is the exact image the EE pipeline
 uses. This exports it once per state (state boundary + 10 km, so tiles that
 cross the border are fully covered), on NLCD's own 30 m grid:
-    2 = forest (classes 41/42/43/90), 1 = other land cover, 0 = no data
+  --product forest (default)  _reference/nlcd2008_forest/<ST>.tif
+        2 = forest (classes 41/42/43/90), 1 = other land cover, 0 = no data  (manifest, forest_frac)
+  --product landcover         _reference/nlcd2008_landcover/<ST>.tif
+        the NLCD class codes themselves (11 open water, 21-24 developed, 41-43 forest, 90/95
+        wetlands, ...), 0 = no data  (water_frac and other land-cover masks, step 13)
 After this, the PC pipeline never contacts Earth Engine.
 
-    ./submit.sh nlcd CO OR WA
+    ./submit.sh nlcd CO OR WA                  (forest)
+    ./submit.sh nlcd --landcover CO OR WA      (land-cover classes)
 
 Runs with the EE pipeline's environment (envs/naip), read-only. Cost is a few
 EECU-minutes per state.
@@ -32,6 +37,7 @@ BUFFER_M = 10_000
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("states", nargs="+")
+    ap.add_argument("--product", choices=["forest", "landcover"], default="forest")
     ap.add_argument("--root", default=pc.DEFAULT_ROOT)
     ap.add_argument("--key_path", default=DEFAULT_KEY)
     ap.add_argument("--max_requests", type=int, default=8, help="Concurrent EE requests (project limit 40)")
@@ -45,14 +51,19 @@ def main():
     nlcd = ee.Image(pc.NLCD_IMAGE).select("landcover")
     proj = nlcd.projection().getInfo()
     crs = proj.get("crs") or proj.get("wkt")
-    forest = (nlcd.remap(pc.FOREST_CLASSES, [pc.MASK_FOREST] * len(pc.FOREST_CLASSES), pc.MASK_OTHER)
-              .toUint8().rename("forest"))          # pixels outside NLCD stay masked -> written as 0
+    if a.product == "forest":
+        img = (nlcd.remap(pc.FOREST_CLASSES, [pc.MASK_FOREST] * len(pc.FOREST_CLASSES), pc.MASK_OTHER)
+               .toUint8().rename("forest"))         # pixels outside NLCD stay masked -> written as 0
+        path_of = pc.mask_path
+    else:
+        img = nlcd.toUint8().rename("landcover")    # class codes; outside NLCD masked -> 0
+        path_of = pc.landcover_path
 
     for st in [s.upper() for s in a.states]:
         if st in pc.NON_CONUS:
             print(f"{st}: outside CONUS, NLCD 2008 not available; skipped", flush=True)
             continue
-        out = pc.mask_path(a.root, st)
+        out = path_of(a.root, st)
         if os.path.exists(out) and not a.overwrite:
             print(f"{st}: mask exists ({out}); skipped", flush=True)
             continue
@@ -68,8 +79,8 @@ def main():
                 .buffer(BUFFER_M, maxError=100).bounds(maxError=100).getInfo())
         region = ee.Geometry.Polygon(bbox["coordinates"], proj="EPSG:4326", geodesic=False)
         tmp = out + ".part.tif"
-        print(f"{st}: exporting NLCD 2008 forest mask -> {out}", flush=True)
-        geemap.download_ee_image(forest, filename=tmp, region=region, crs=crs,
+        print(f"{st}: exporting NLCD 2008 {a.product} -> {out}", flush=True)
+        geemap.download_ee_image(img, filename=tmp, region=region, crs=crs,
                                  crs_transform=proj["transform"], dtype="uint8",
                                  overwrite=True, max_requests=a.max_requests)
         import numpy as np
@@ -79,8 +90,10 @@ def main():
             vals, counts = np.unique(arr, return_counts=True)
             summary = dict(zip(vals.tolist(), counts.tolist()))
             print(f"  {src.width} x {src.height} px, res {src.res}, values {summary}", flush=True)
-            if pc.MASK_FOREST not in summary:
+            if a.product == "forest" and pc.MASK_FOREST not in summary:
                 sys.exit(f"{st}: exported mask has no forest pixels; refusing to keep it")
+            if a.product == "landcover" and not any(v in summary for v in pc.FOREST_CLASSES):
+                sys.exit(f"{st}: exported land cover has no forest classes; refusing to keep it")
         os.replace(tmp, out)
         print(f"  saved {out} ({os.path.getsize(out) / 1e6:.0f} MB)", flush=True)
 
