@@ -31,6 +31,8 @@
 #   ./submit.sh landcover [--template TIF | --state ST --year YEAR] [args]
 #                                                 step 13: water_frac per hectare from NLCD 2008
 #                                                 (needs ./submit.sh nlcd --landcover first)
+#   ./submit.sh mask [--input TIF] [--threshold 0.75] [args]
+#                                                 step 14: hectares with water_frac >= 0.75 -> no data
 #                                                 (args are passed to the python script; --help there)
 #
 # Only one PC download array and one inference array run at a time (new ones wait for
@@ -43,7 +45,7 @@ SELF="$(readlink -f "$0")"
 source "$(dirname "$SELF")/pipeline_config.sh"
 P=$JOB_PREFIX
 
-usage() { sed -n '2,39p' "$SELF"; exit 1; }
+usage() { sed -n '2,41p' "$SELF"; exit 1; }
 [ $# -ge 1 ] || usage
 STEP=$1; shift
 
@@ -331,13 +333,14 @@ case "$STEP" in
     exec "$(dirname "$SELF")/submit_landsat_vi.sh" "$TH" "$@"
     ;;
 
-  boundaries|merge|boundary|coarse|landcover)
+  boundaries|merge|boundary|coarse|landcover|mask)
     case $STEP in
       boundaries) JOB=state_boundaries.sbatch; LD="$LOG_ROOT/_reference" ;;
       merge)      JOB=merge.sbatch;            LD="$LOG_ROOT/_merged" ;;
       boundary)   JOB=clip_boundary.sbatch;    LD="$LOG_ROOT/_merged" ;;
       coarse)     JOB=aggregate_coarse.sbatch; LD="$LOG_ROOT/_merged" ;;
       landcover)  JOB=landcover_fraction.sbatch; LD="$LOG_ROOT/_merged" ;;
+      mask)       JOB=apply_mask.sbatch;       LD="$LOG_ROOT/_merged" ;;
     esac
     mkdir -p "$LD"
     JID=$(sbatch "${COMMON[@]}" --output="$LD/%x_%j.out" "$PIPELINE_DIR/jobs/$JOB" "$@")
