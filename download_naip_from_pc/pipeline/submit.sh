@@ -26,7 +26,7 @@
 #   ./submit.sh boundaries [args]                 step 00: Census state boundaries for targets.csv
 #   ./submit.sh merge [--product landsat_vi] [args]   step 9: merge state maps (newest year per state)
 #   ./submit.sh boundary [--input TIF] [args]     step 10: clip a map to the state boundary
-#   ./submit.sh coarse [--input TIF] [args]       step 11: aggregate a 100 m map to 1/5/10 km
+#   ./submit.sh coarse [--input TIF] [args]       step 11: aggregate a 100 m map to 1 and 5 km
 #                                                 (args are passed to the python script; --help there)
 #
 # Only one PC download array and one inference array run at a time (new ones wait for

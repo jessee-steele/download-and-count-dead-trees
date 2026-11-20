@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Step 11 (PC) - Aggregate a 100 m hectare map (step 7, 9 or 10 output) to coarse cells (default 1, 5 and 10 km).
+Step 11 (PC) - Aggregate a 100 m hectare map (step 7, 9 or 10 output) to coarse cells (default 1 and 5 km).
 
 Input: a GeoTIFF on the 100 m EPSG:5070 hectare grid with bands named as in step 7
 (n_trees, n_trees_conf50, covered_frac, forest_frac, acq_doy; optional n_maps, year_mean
@@ -302,7 +302,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default=pc.DEFAULT_ROOT)
     ap.add_argument("--input", default="", help="Default <root>/_merged/hectares_merged_md1_clipped.tif")
-    ap.add_argument("--cell_km", default="1,5,10", help="Comma list of coarse cell sizes in km (multiples of 0.1)")
+    ap.add_argument("--cell_km", default="1,5", help="Comma list of coarse cell sizes in km (multiples of 0.1)")
     ap.add_argument("--boundary", default="",
                     help="Polygon for in_boundary_frac (default: the dissolved target-state boundary if it exists)")
     ap.add_argument("--no_boundary", action="store_true")

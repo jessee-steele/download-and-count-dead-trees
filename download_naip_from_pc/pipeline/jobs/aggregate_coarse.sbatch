@@ -5,7 +5,7 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=32G
-# Step 11: aggregate a 100 m hectare map (default: the clipped merge) to coarse cells (default 1, 5 and 10 km).
+# Step 11: aggregate a 100 m hectare map (default: the clipped merge) to coarse cells (default 1 and 5 km).
 # Usage: sbatch --account=... --partition=standard --output=... jobs/aggregate_coarse.sbatch [extra 11_aggregate_coarse.py args]
 set -euo pipefail
 source "$HOME/download-and-count-dead-trees/download_naip_from_pc/pipeline/pipeline_config.sh"
