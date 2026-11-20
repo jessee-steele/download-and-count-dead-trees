@@ -1,0 +1,21 @@
+# One-off analyses and troubleshooting (NOT part of the reproducible workflow)
+
+Diagnostics written while building and checking the Planetary Computer pipeline
+(`download_naip_from_pc/pipeline/`). Nothing in the workflow imports or runs these. Most read the
+pipeline's outputs on /scratch and print results; job logs (`*.out`) and a few result CSVs/PNGs
+sit beside the scripts (logs are not versioned). Dates are 2026.
+
+| Topic (date) | Scripts | Outcome |
+|---|---|---|
+| PC vs Earth Engine tiles, resampling (Nov 10-12) | `check_resample.py`, `pc_vs_ee.py`, `check_tiletypes.py`, `check_cells.py` | GDAL bilinear smoothed tiles (-15% detections); pipeline switched to point-sampled bilinear, pixel-identical to EE. Quarter-quad cells lie inside every image. |
+| min_distance 1 vs 2, dual flags (Nov 12) | `compare_min_distance.py`, `test_min_distance1.sbatch`, `test_dual_md.sbatch`, `verify_dual_md.py`, `verify2.py`, `dup_check.py`/`.sbatch` | md1 primary with md1/md2 flag columns (evaluation in `../evaluation/`); ~0.2% duplicate peaks, all outside the clip cell. |
+| Queue waits (Nov 12) | `queue_waits.py` | Waits resolved without changes. |
+| "NAIP lines" in hectare maps (Nov 13) | `seam_check.py`, `seam_pairs.py`, `seam_radiometry.py`, `flightline_step.py`, `diag_edges.py`, `diag_infer.py`/`.sbatch`, `centre_edge.py`, `compare_years.py` | Not a clip/aggregation/inference artefact; detections rise from tile centre to edges (AZ strongest, ~0.86 -> 1.22), likely acquisition view geometry. OR 2011 has ~36x fewer detections than later years (imagery look differs). |
+| AZ 0.3 m resampling grid phase (Nov 13) | `phase_prep.py`, `diag_phase.py`/`.sbatch` | 0.3-0.7 m grid shifts re-find only 31-58% of points (local ±20%, tile totals ±5%); area-average resampling cuts detections 22-47%. Test tiles in `/scratch/.../AZ_2023/test_resample_phase/`. |
+| Position (edge-bias) correction prototype (Nov 13) | `poscorr_prototype.py` | Equal-weight surface over-corrects; density-strata version best compromise; outputs in `/scratch/.../AZ_2023/hectares_poscorr_test*/`. Not adopted yet. |
+| NIR-only zero pixels (OR 2012/2014, Nov 14) | `check_nir_zeros.py`, `wait_nir_tile.sh` | Real water/shadow/ocean, not missing data; download check relaxed (pipeline commit f663dcb, 2775e91). |
+| Landsat gaps / unreadable scenes (Nov 17-20) | `landsat_gaps.py`, `landsat_gaps_npz.py`, `check_bad_scenes.py` | OR 2012 stripes = Landsat 7 SLC-off (L7-only year, ~1.3% of hectares without a matched value). 17 scenes have a partly unreadable file on PC; tiles finished without that overpass. |
+
+To rerun one: the scripts take paths/state-years as arguments (see each docstring); run them
+through `sbatch` with the environment named in their logs (`$INF_PYTHON` for geopandas/TensorFlow,
+`$PYTHON` from `pipeline_config.sh` for rasterio/STAC-only scripts).

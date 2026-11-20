@@ -31,6 +31,17 @@ Densities are NaN where covered_frac < --min_covered_frac (default 0.05: too lit
 area for a stable density); sums and coverage are always written where anything was observed.
 A coarse cell with no observed fine cell is NaN in every band.
 
+Mean mode (--mode mean; chosen automatically when the input has no n_trees band, e.g. the
+step-12 Landsat NIRv/SAVI maps): every input band becomes a WEIGHTED MEAN over the fine cells
+that have a value, never a sum:
+  bands ending in _matched, and mean_dt_days / widened_frac   weight = valid_frac_matched
+  bands ending in _summer                                     weight = valid_frac_summer
+  (valid_frac_*, n_clear_* and all other bands)                weight = 1 per fine cell with data
+so an index is the area-weighted mean over the 30 m pixels that actually had a clear value.
+Added bands: data_frac (share of the coarse cell's fine cells with any value),
+in_boundary_frac (as above), valid_ha_matched / valid_ha_summer (hectares of valid index
+values). Index bands are NaN where valid_ha / coarse cell area < --min_covered_frac.
+
 Outputs (beside the input unless --out_dir): <input stem>_<N>km.tif, float32, NaN = no data,
 exact GDAL band statistics. Works in strips of coarse rows (bounded memory).
 Run through sbatch (jobs/aggregate_coarse.sbatch).
@@ -172,6 +183,121 @@ def aggregate(inp, out, cell_km, boundary, min_covered_frac, min_forest_ha, stri
     print(f"  wrote {out} ({os.path.getsize(out) / 1e6:.1f} MB) in {time.time() - t0:.0f}s", flush=True)
 
 
+def mean_weight_band(name, bands):
+    """Name of the band used as weight for `name` in mean mode (None = weight 1)."""
+    if name.startswith("valid_frac") or name.startswith("n_clear"):
+        return None            # per-pixel counts / shares over the whole imaged area
+    if (name.endswith("_matched") or name in ("mean_dt_days", "widened_frac")) and "valid_frac_matched" in bands:
+        return "valid_frac_matched"
+    if name.endswith("_summer") and "valid_frac_summer" in bands:
+        return "valid_frac_summer"
+    return None
+
+
+def aggregate_mean(inp, out, cell_km, boundary, min_covered_frac, strip_rows):
+    import numpy as np
+    import rasterio
+    from rasterio.features import geometry_mask
+    from rasterio.transform import from_origin
+    from rasterio.windows import Window
+
+    t0 = time.time()
+    k = int(round(cell_km * 1000 / FINE))
+    C = k * FINE
+    strip_cells = max(1, strip_rows // k)
+    with rasterio.open(inp) as src:
+        if src.crs.to_epsg() != 5070 or abs(src.transform.a - FINE) > 1e-6 or abs(src.transform.e + FINE) > 1e-6:
+            sys.exit(f"{inp}: expected the 100 m EPSG:5070 hectare grid")
+        bands = [b for b in src.descriptions if b]
+        if len(bands) != src.count:
+            sys.exit(f"{inp}: every band needs a name (descriptions)")
+        bi = {b: i + 1 for i, b in enumerate(src.descriptions)}
+        x0, y1 = src.transform.c, src.transform.f
+        x1, y0 = x0 + src.width * FINE, y1 - src.height * FINE
+        X0, Y1 = np.floor(x0 / C) * C, np.ceil(y1 / C) * C
+        X1, Y0 = np.ceil(x1 / C) * C, np.floor(y0 / C) * C
+        NX, NY = int(round((X1 - X0) / C)), int(round((Y1 - Y0) / C))
+        col_off, row_off = int(round((X0 - x0) / FINE)), int(round((y1 - Y1) / FINE))
+        geom = None
+        if boundary:
+            import geopandas as gpd
+            g = gpd.read_file(boundary)
+            if g.crs is None or g.crs.to_epsg() != 5070:
+                g = g.to_crs(5070)
+            geom = g.geometry.union_all() if hasattr(g.geometry, "union_all") else g.geometry.unary_union
+        vf = [b for b in ("valid_frac_matched", "valid_frac_summer") if b in bands]
+        out_bands = bands + ["data_frac", "in_boundary_frac"] + [b.replace("valid_frac", "valid_ha") for b in vf]
+        print(f"{os.path.basename(inp)} -> {cell_km:g} km cells (mean mode, {k}x{k} fine cells): grid {NX} x {NY}", flush=True)
+        for b in bands:
+            print(f"   {b:24s} weight: {mean_weight_band(b, bands) or 'each fine cell with data'}", flush=True)
+        arr = np.full((len(out_bands), NY, NX), np.nan, np.float32)
+        area = float(k * k)
+        for cr in range(0, NY, strip_cells):
+            ch = min(strip_cells, NY - cr)
+            win = Window(col_off, row_off + cr * k, NX * k, ch * k)
+            rd = lambda b: src.read(bi[b], window=win, boundless=True, fill_value=np.nan).astype(np.float64)
+            bsum = lambda a: a.reshape(ch, k, NX, k).sum(axis=(1, 3))
+            data = np.zeros((ch * k, NX * k), bool)
+            W = {}
+            for b in vf:
+                w = rd(b)
+                W[b] = np.where(np.isfinite(w), w, 0.0)
+                data |= np.isfinite(w)
+            for i, b in enumerate(bands):
+                v = rd(b)
+                data |= np.isfinite(v)
+                wb = mean_weight_band(b, bands)
+                w = W[wb] if wb else np.ones_like(v)
+                ok = np.isfinite(v) & (w > 0)
+                num, den = bsum(np.where(ok, v * w, 0.0)), bsum(np.where(ok, w, 0.0))
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    m = np.where(den > 0, num / den, np.nan)
+                if wb:                                   # index bands: need enough valid area
+                    m = np.where(bsum(W[wb]) >= min_covered_frac * area, m, np.nan)
+                arr[i, cr:cr + ch] = m
+            nd = bsum(data.astype(float))
+            has = nd > 0
+            j = len(bands)
+            arr[j, cr:cr + ch] = np.where(has, nd / area, np.nan)
+            if geom is not None:
+                outside = geometry_mask([geom], out_shape=(ch * k, NX * k),
+                                        transform=from_origin(X0, Y1 - cr * C, FINE, FINE), all_touched=False)
+                inb = (~outside).reshape(ch, k, NX, k).mean(axis=(1, 3))
+                arr[j + 1, cr:cr + ch] = np.where(inb > 0, inb, np.nan)
+            for t, b in enumerate(vf):
+                arr[j + 2 + t, cr:cr + ch] = np.where(has, bsum(W[b]), np.nan)
+            for i in range(len(bands)):
+                arr[i, cr:cr + ch] = np.where(has, arr[i, cr:cr + ch], np.nan)
+        tmp = out + ".part.tif"
+        prof = dict(driver="GTiff", width=NX, height=NY, count=len(out_bands), dtype="float32", nodata=np.nan,
+                    crs="EPSG:5070", transform=from_origin(X0, Y1, C, C), compress="deflate", predictor=3,
+                    tiled=True, blockxsize=256, blockysize=256)
+        with rasterio.open(tmp, "w", **prof) as dst:
+            dst.write(arr)
+            dst.descriptions = tuple(out_bands)
+            for b in range(arr.shape[0]):
+                v = arr[b][np.isfinite(arr[b])]
+                if v.size:
+                    dst.update_tags(b + 1, STATISTICS_MINIMUM=f"{v.min():.6g}", STATISTICS_MAXIMUM=f"{v.max():.6g}",
+                                    STATISTICS_MEAN=f"{v.mean(dtype=np.float64):.6g}",
+                                    STATISTICS_STDDEV=f"{v.std(dtype=np.float64):.6g}",
+                                    STATISTICS_VALID_PERCENT=f"{100.0 * v.size / arr[b].size:.4g}")
+            tags = {kk: vv for kk, vv in src.tags().items() if not kk.startswith("STATISTICS")}
+            dst.update_tags(**tags)
+            dst.update_tags(SOURCE=os.path.basename(inp), CELL_KM=f"{cell_km:g}", MODE="weighted mean",
+                            MIN_COVERED_FRAC=str(min_covered_frac),
+                            BOUNDARY=os.path.basename(boundary) if boundary else "none")
+        os.replace(tmp, out)
+    has = np.isfinite(arr[len(bands)])
+    print(f"  coarse cells with data {has.sum():,} of {NX * NY:,}; data_frac p10/p50/p90 "
+          f"{np.round(np.nanpercentile(arr[len(bands)][has], [10, 50, 90]), 3)}", flush=True)
+    for b in bands[:4]:
+        v = arr[bands.index(b)]
+        print(f"  {b:16s} p10/p50/p90 {np.round(np.nanpercentile(v[np.isfinite(v)], [10, 50, 90]), 4)}; "
+              f"NaN among cells with data {np.mean(~np.isfinite(v[has])):.3f}", flush=True)
+    print(f"  wrote {out} ({os.path.getsize(out) / 1e6:.1f} MB) in {time.time() - t0:.0f}s", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default=pc.DEFAULT_ROOT)
@@ -186,6 +312,9 @@ def main():
     ap.add_argument("--out_dir", default="")
     ap.add_argument("--strip_rows", type=int, default=800, help="Fine (100 m) rows per read strip (memory)")
     ap.add_argument("--overwrite", action="store_true")
+    ap.add_argument("--mode", choices=["auto", "trees", "mean"], default="auto",
+                    help="trees: dead-tree counts (sums, densities); mean: weighted means of every band "
+                         "(index maps such as step 12); auto: trees if the input has an n_trees band")
     a = ap.parse_args()
 
     inp = a.input or os.path.join(a.root, "_merged", "hectares_merged_md1_clipped.tif")
@@ -199,6 +328,12 @@ def main():
             bnd = None
     out_dir = a.out_dir or os.path.dirname(inp)
     os.makedirs(out_dir, exist_ok=True)
+    mode = a.mode
+    if mode == "auto":
+        import rasterio
+        with rasterio.open(inp) as src:
+            mode = "trees" if "n_trees" in src.descriptions else "mean"
+    print(f"mode: {mode}", flush=True)
     for s in a.cell_km.split(","):
         km = float(s)
         if abs(km * 10 - round(km * 10)) > 1e-9 or km <= 0:
@@ -206,7 +341,10 @@ def main():
         out = os.path.join(out_dir, f"{os.path.splitext(os.path.basename(inp))[0]}_{km:g}km.tif")
         if os.path.exists(out) and not a.overwrite:
             sys.exit(f"{out} exists; use --overwrite")
-        aggregate(inp, out, km, bnd, a.min_covered_frac, a.min_forest_ha, a.strip_rows)
+        if mode == "trees":
+            aggregate(inp, out, km, bnd, a.min_covered_frac, a.min_forest_ha, a.strip_rows)
+        else:
+            aggregate_mean(inp, out, km, bnd, a.min_covered_frac, a.strip_rows)
 
 
 if __name__ == "__main__":

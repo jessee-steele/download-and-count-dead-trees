@@ -31,3 +31,6 @@ envs/
 
 # model weights (copied, not versioned; checksums in models/*/SHA256SUMS)
 *.h5
+
+# job logs of the pipeline and analyses (logs/pc/<ST_YEAR>/, logs/pc/_merged/, ...)
+logs/

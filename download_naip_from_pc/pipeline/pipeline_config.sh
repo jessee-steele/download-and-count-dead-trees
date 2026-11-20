@@ -18,7 +18,7 @@ TARGETS_FILE="$PIPELINE_DIR/targets.csv"
 JOB_PREFIX="pcnaip"
 PARTITION="standard"
 ACCOUNT="ecors"
-LOG_ROOT="$HOME/download-and-count-dead-trees/claude_logs/pc"   # logs go to $LOG_ROOT/<ST>_<YEAR>/
+LOG_ROOT="$HOME/download-and-count-dead-trees/logs/pc"   # logs go to $LOG_ROOT/<ST>_<YEAR>/
 MAIL_USER="rxv7nr@virginia.edu"
 
 # Python environments
