@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source pipeline_config.sh
 THROTTLE=$1; shift
-LOGS="$HOME/download-and-count-dead-trees/claude_logs/pc"
+LOGS="$LOG_ROOT"   # from pipeline_config.sh
 prev="${AFTER:-}"   # optional: job id the first array waits for (AFTER=123 ./submit_landsat_vi.sh ...)
 for sy in "$@"; do
   st=${sy%_*}; yr=${sy#*_}

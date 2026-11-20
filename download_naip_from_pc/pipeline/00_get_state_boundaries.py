@@ -19,7 +19,8 @@ Outputs in --out_dir (default /scratch/rxv7nr/naip_pc/_reference/state_boundarie
   <stem>.txt            source URL, year, states, download time
 where <stem> = target_states_<source><year>. The downloaded zip is kept in --out_dir/_downloads.
 Existing outputs are not overwritten unless --overwrite.
-Run through sbatch (a small download; Rivanna rule: no downloads on the login node).
+Run through sbatch: jobs/state_boundaries.sbatch, or ./submit.sh boundaries (a small download;
+Rivanna rule: no downloads on the login node).
 """
 import argparse
 import datetime as dt

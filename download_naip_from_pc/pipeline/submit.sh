@@ -20,6 +20,14 @@
 #   ./submit.sh hectares ST YEAR                  step 7: dead trees per 100 m cell (EPSG:5070)
 #   ./submit.sh confstats ST YEAR                 step 8 (draft, not chained): per-cell confidence
 #                                                 statistics, run after step 7 is complete
+# Landsat and multi-state post-processing (see README.md for the order):
+#   ./submit.sh landsat [THROTTLE] ST_YEAR [...]  step 12: Landsat NIRv/SAVI per hectare (array + merge
+#                                                 per state-year, chained; default THROTTLE 32)
+#   ./submit.sh boundaries [args]                 step 00: Census state boundaries for targets.csv
+#   ./submit.sh merge [--product landsat_vi] [args]   step 9: merge state maps (newest year per state)
+#   ./submit.sh boundary [--input TIF] [args]     step 10: clip a map to the state boundary
+#   ./submit.sh coarse [--input TIF] [args]       step 11: aggregate a 100 m map to 1/5/10 km
+#                                                 (args are passed to the python script; --help there)
 #
 # Only one PC download array and one inference array run at a time (new ones wait for
 # queued ones), so at most MAX_CONCURRENT download tasks and INF_MAX_CONCURRENT GPUs are
@@ -31,7 +39,7 @@ SELF="$(readlink -f "$0")"
 source "$(dirname "$SELF")/pipeline_config.sh"
 P=$JOB_PREFIX
 
-usage() { sed -n '2,28p' "$SELF"; exit 1; }
+usage() { sed -n '2,35p' "$SELF"; exit 1; }
 [ $# -ge 1 ] || usage
 STEP=$1; shift
 
@@ -141,7 +149,7 @@ submit_downstream() {
   deps=(); [ -n "$dep_job" ] && deps=(--dependency="afterany:$dep_job")
   if [ "$need_clip" = 1 ]; then
     cjid=$(sbatch "${COMMON[@]}" "${deps[@]}" --job-name="${P}_clip_${st}_${yr}" \
-           --output="$logd/%x_%j.out" --export=ALL,STATE="$st",YEAR="$yr" "$PIPELINE_DIR/jobs/clip.sbatch")
+           --output="$logd/%x_%j.out" --export=ALL,STATE="$st",YEAR="$yr" "$PIPELINE_DIR/jobs/clip_points.sbatch")
     msg+=("clip $cjid")
     deps=(--dependency="afterok:$cjid" --kill-on-invalid-dep=yes)
   fi
@@ -308,6 +316,25 @@ case "$STEP" in
         echo "Submitted verify job $VJID  (log: $LOG_ROOT/${ST}_${YR}/${P}_verify_${ST}_${YR}_${VJID}.out)"
         ;;
     esac
+    ;;
+
+  landsat)
+    TH=32
+    [[ ${1:-} =~ ^[0-9]+$ ]] && { TH=$1; shift; }
+    [ $# -ge 1 ] || usage
+    exec "$(dirname "$SELF")/submit_landsat_vi.sh" "$TH" "$@"
+    ;;
+
+  boundaries|merge|boundary|coarse)
+    case $STEP in
+      boundaries) JOB=state_boundaries.sbatch; LD="$LOG_ROOT/_reference" ;;
+      merge)      JOB=merge.sbatch;            LD="$LOG_ROOT/_merged" ;;
+      boundary)   JOB=clip_boundary.sbatch;    LD="$LOG_ROOT/_merged" ;;
+      coarse)     JOB=aggregate_coarse.sbatch; LD="$LOG_ROOT/_merged" ;;
+    esac
+    mkdir -p "$LD"
+    JID=$(sbatch "${COMMON[@]}" --output="$LD/%x_%j.out" "$PIPELINE_DIR/jobs/$JOB" "$@")
+    echo "Submitted $STEP job $JID ($JOB $*); log: $LD/"
     ;;
 
   *) usage ;;
