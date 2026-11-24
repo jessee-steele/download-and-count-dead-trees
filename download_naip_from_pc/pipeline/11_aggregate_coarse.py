@@ -27,6 +27,12 @@ how much of it was observed, plus densities over the observed area, so users can
   acq_doy                   mean day of year, weighted by covered area
   year_mean                 mean imagery year, weighted by covered area (if the input has it)
   multi_map_frac            share of covered_ha averaged from > 1 state map (if input has n_maps)
+  conf_mean                 (only if the input has conf_mean, step 8 template mode) mean detection
+                            confidence over ALL points in the coarse cell: fine-cell conf_mean
+                            weighted by its point count n_trees * n_maps (n_trees if no n_maps),
+                            i.e. exactly the mean of the pooled points. Other conf bands
+                            (conf_median, conf_std) cannot be rebuilt from fine cells and are
+                            not carried over. NaN where the cell has no detections.
 Densities are NaN where covered_frac < --min_covered_frac (default 0.05: too little imaged
 area for a stable density); sums and coverage are always written where anything was observed.
 A coarse cell with no observed fine cell is NaN in every band.
@@ -80,6 +86,7 @@ def aggregate(inp, out, cell_km, boundary, min_covered_frac, min_forest_ha, stri
         if any(b not in d for b in need):
             sys.exit(f"{inp}: needs bands {need}, has {d}")
         bi = {b: d.index(b) + 1 for b in d if b}
+        out_bands = OUT_BANDS + (["conf_mean"] if "conf_mean" in bi else [])
         x0, y1 = src.transform.c, src.transform.f            # top-left of the input
         x1, y0 = x0 + src.width * FINE, y1 - src.height * FINE
         X0, Y1 = np.floor(x0 / C) * C, np.ceil(y1 / C) * C   # snapped coarse grid
@@ -97,10 +104,10 @@ def aggregate(inp, out, cell_km, boundary, min_covered_frac, min_forest_ha, stri
         print(f"{os.path.basename(inp)} -> {cell_km:g} km cells ({k}x{k} fine cells): grid {NX} x {NY}"
               f"{'; boundary ' + os.path.basename(boundary) if boundary else ''}", flush=True)
 
-        prof = dict(driver="GTiff", width=NX, height=NY, count=len(OUT_BANDS), dtype="float32", nodata=np.nan,
+        prof = dict(driver="GTiff", width=NX, height=NY, count=len(out_bands), dtype="float32", nodata=np.nan,
                     crs="EPSG:5070", transform=from_origin(X0, Y1, C, C), compress="deflate", predictor=3,
                     tiled=True, blockxsize=256, blockysize=256)
-        arr = np.full((len(OUT_BANDS), NY, NX), np.nan, np.float32)    # small (coarse) -> in memory
+        arr = np.full((len(out_bands), NY, NX), np.nan, np.float32)    # small (coarse) -> in memory
         for cr in range(0, NY, strip_cells):
             ch = min(strip_cells, NY - cr)
             win = Window(col_off, row_off + cr * k, NX * k, ch * k)
@@ -147,8 +154,15 @@ def aggregate(inp, out, cell_km, boundary, min_covered_frac, min_forest_ha, stri
                     "multi_map_frac": (np.where(CH > 0, bsum((nm > 1).astype(float), cov) / CH, np.nan)
                                        if nm is not None else np.full((ch, NX), np.nan)),
                 }
+                if "conf_mean" in bi:                                   # point-weighted mean confidence
+                    cm = rd("conf_mean")
+                    npts = n * (np.where(np.isfinite(nm), nm, 1.0) if nm is not None else 1.0)
+                    okc = obs & np.isfinite(cm) & (npts > 0)
+                    num = np.where(okc, cm * npts, 0.0).reshape(ch, k, NX, k).sum(axis=(1, 3))
+                    den = np.where(okc, npts, 0.0).reshape(ch, k, NX, k).sum(axis=(1, 3))
+                    o["conf_mean"] = np.where(den > 0, num / den, np.nan)
             has = nobs > 0
-            for b, name in enumerate(OUT_BANDS):
+            for b, name in enumerate(out_bands):
                 arr[b, cr:cr + ch] = np.where(has, o[name], np.nan)
             # in_boundary_frac is informative even where nothing was observed
             arr[OUT_BANDS.index("in_boundary_frac"), cr:cr + ch] = np.where(inb > 0, inb, np.nan) \
@@ -156,7 +170,7 @@ def aggregate(inp, out, cell_km, boundary, min_covered_frac, min_forest_ha, stri
         tmp = out + ".part.tif"
         with rasterio.open(tmp, "w", **prof) as dst:
             dst.write(arr)
-            dst.descriptions = tuple(OUT_BANDS)
+            dst.descriptions = tuple(out_bands)
             for b in range(arr.shape[0]):
                 v = arr[b][np.isfinite(arr[b])]
                 if v.size:
@@ -166,12 +180,14 @@ def aggregate(inp, out, cell_km, boundary, min_covered_frac, min_forest_ha, stri
                                     STATISTICS_VALID_PERCENT=f"{100.0 * v.size / arr[b].size:.4g}")
             tags = {kk: vv for kk, vv in src.tags().items() if not kk.startswith("STATISTICS")}
             dst.update_tags(**tags)
+            if "conf_mean" in bi:
+                dst.update_tags(CONF_MEAN="mean of pooled points: fine conf_mean weighted by n_trees * n_maps")
             dst.update_tags(SOURCE=os.path.basename(inp), CELL_KM=f"{cell_km:g}",
                             MIN_COVERED_FRAC=str(min_covered_frac), MIN_FOREST_HA=str(min_forest_ha),
                             BOUNDARY=os.path.basename(boundary) if boundary else "none")
         os.replace(tmp, out)
     # summary
-    g = {b: arr[OUT_BANDS.index(b)] for b in OUT_BANDS}
+    g = {b: arr[out_bands.index(b)] for b in out_bands}
     has = np.isfinite(g["n_trees"])
     cf = g["covered_frac_of_boundary"] if boundary else g["covered_frac"]
     print(f"  coarse cells with data {has.sum():,} of {NX * NY:,}; n_trees total {np.nansum(g['n_trees']):,.0f} "
@@ -180,6 +196,9 @@ def aggregate(inp, out, cell_km, boundary, min_covered_frac, min_forest_ha, stri
     print(f"  coverage of each cell's {'in-boundary ' if boundary else ''}area: p10/p50/p90 {np.round(q, 3)}; "
           f"cells < 50% covered {np.mean(cf[has] < 0.5):.3f}; density NaN (covered < {min_covered_frac:g}) "
           f"{np.mean(has & ~np.isfinite(g['trees_per_ha'])) / max(np.mean(has), 1e-9):.3f}", flush=True)
+    if "conf_mean" in g:
+        c = g["conf_mean"][np.isfinite(g["conf_mean"])]
+        print(f"  conf_mean: cells {c.size:,}; p10/p50/p90 {np.round(np.percentile(c, [10, 50, 90]), 3)}", flush=True)
     print(f"  wrote {out} ({os.path.getsize(out) / 1e6:.1f} MB) in {time.time() - t0:.0f}s", flush=True)
 
 
