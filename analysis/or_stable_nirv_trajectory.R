@@ -1,0 +1,76 @@
+# ggplot2 version of the figure made by or_stable_nirv_trajectory.py:
+# mean dead trees per hectare by NAIP year on Oregon hectares whose date-matched Landsat NIRv
+# stayed within +-0.02 from 2012 to 2022, split by dead-tree change 2012 -> 2022.
+#
+# Input: or_stable_nirv_trajectory.csv (same folder as this script by default), one row per
+#   group x year with columns group, year, hectares, mean, median, p75, p90, share_ge1,
+#   share_ge50, total.
+# Output: or_stable_nirv_trajectory_ggplot.png (and .pdf) beside the CSV.
+# Needs: ggplot2 (dplyr-free on purpose; base R for data handling).
+#
+# Usage:  Rscript or_stable_nirv_trajectory.R [path/to/or_stable_nirv_trajectory.csv]
+
+library(ggplot2)
+
+args <- commandArgs(trailingOnly = TRUE)
+csv  <- if (length(args) >= 1) args[1] else "or_stable_nirv_trajectory.csv"
+d    <- read.csv(csv, fileEncoding = "UTF-8", check.names = FALSE)
+out_dir <- dirname(normalizePath(csv))
+
+# ---- settings to tweak ---------------------------------------------------------------
+y_var <- "mean"        # any numeric column: mean, median, p75, p90, share_ge1, share_ge50, total
+y_lab <- "Mean dead trees per hectare (n_trees)"
+
+# short legend / end-label names, in plotting order (the CSV's group strings are the keys)
+groups <- unique(d$group)
+short  <- setNames(sub(" \\(.*$", "", groups), groups)
+short[grepl("^All", groups)] <- "All"
+
+# colours: "All" in dark ink, the three classes in distinct hues
+pal <- setNames(c("#1f1f1d", "#e07b28", "#2a78d6", "#1a9e77"), groups)
+lw  <- setNames(ifelse(grepl("^All", groups), 1.6, 1.0), groups)
+
+n_all <- d$hectares[grepl("^All", d$group)][1]
+title    <- "OR: dead trees on hectares with stable NIRv 2012–2022"
+subtitle <- sprintf("%s hectares with date-matched NIRv change within ±0.02; lines split by dead-tree change 2012→2022",
+                    format(n_all, big.mark = ","))
+# ---------------------------------------------------------------------------------------
+
+d$group <- factor(d$group, levels = groups)
+d$y     <- d[[y_var]]
+years   <- sort(unique(d$year))
+
+# end-of-line labels: short name + number of hectares
+ends <- d[d$year == max(years), ]
+ends$lab <- sprintf("%s\n%s ha", short[as.character(ends$group)], format(ends$hectares, big.mark = ",", trim = TRUE))
+
+# value labels on the "All" line only (the CSV has every value)
+all_pts <- d[grepl("^All", d$group), ]
+
+p <- ggplot(d, aes(year, y, colour = group, group = group)) +
+  geom_line(aes(linewidth = group)) +
+  geom_point(size = 2.6, stroke = 1.2, shape = 21, fill = NA, colour = "#fcfcfb") +   # white ring
+  geom_point(size = 2.2) +
+  geom_text(data = all_pts, aes(label = sprintf("%.1f", y)), vjust = -1.1, size = 3.1,
+            colour = "#1f1f1d", show.legend = FALSE) +
+  geom_text(data = ends, aes(label = lab), hjust = 0, nudge_x = 0.35, size = 3.1, lineheight = 0.9,
+            colour = "#1f1f1d", show.legend = FALSE) +
+  scale_colour_manual(values = pal, labels = short, guide = "none") +
+  scale_linewidth_manual(values = lw, guide = "none") +
+  scale_x_continuous(breaks = years, expand = expansion(mult = c(0.03, 0.30))) +
+  scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.08))) +
+  labs(title = title, subtitle = subtitle, x = "NAIP year", y = y_lab) +
+  theme_minimal(base_size = 11) +
+  theme(plot.background   = element_rect(fill = "#fcfcfb", colour = NA),
+        panel.grid.minor  = element_blank(),
+        panel.grid.major  = element_line(colour = "#e4e3df", linewidth = 0.3),
+        axis.line         = element_line(colour = "#6b6b66", linewidth = 0.3),
+        axis.text         = element_text(colour = "#6b6b66"),
+        plot.title        = element_text(colour = "#1f1f1d", size = 13),
+        plot.subtitle     = element_text(colour = "#6b6b66", size = 9),
+        plot.title.position = "plot")
+
+png_out <- file.path(out_dir, "or_stable_nirv_trajectory_ggplot.png")
+ggsave(png_out, p, width = 8, height = 5.5, dpi = 200, bg = "#fcfcfb")
+ggsave(sub("\\.png$", ".pdf", png_out), p, width = 8, height = 5.5, bg = "#fcfcfb", device = cairo_pdf)
+message("wrote ", png_out)
