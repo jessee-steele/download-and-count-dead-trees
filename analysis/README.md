@@ -21,6 +21,7 @@ sit beside the scripts (logs are not versioned). Dates are 2026.
 | OR change matrix (Nov 24) | `or_change_matrix.py`, `or_change_matrix.sbatch` | Per-hectare 3x3 matrix of dead-tree change (±5) vs matched-NIRv change (±0.02, ~1 SD of change on undisturbed hectares). 2012→2022: of hectares with more dead trees, 43% lost NIRv vs 23% of stable hectares. |
 | OR stable-NIRv trajectories (Nov 24) | `or_stable_nirv_trajectory.py`, `or_stable_nirv_trajectory.sbatch`, `or_stable_nirv_trajectory.R` (ggplot2 version, reads the CSV) | Mean dead trees per year on the 7.82 M hectares with matched NIRv within ±0.02 (2012→2022), split by dead-tree change; CSV + PNG in `_analysis/or_timeseries/`. |
 | OR stable-NIRv individual hectares (Nov 24) | `or_stable_nirv_spaghetti.py` (+ `.sbatch`, `--replot`), `or_stable_nirv_spaghetti.R` | 500 random hectares per group (seed 2026), one line per hectare + sample mean; long-format CSV in `_analysis/or_timeseries/`. |
+| OR high interannual variability tiles (Nov 24) | `select_variable_tiles.py`, `select_variable_tiles.sbatch` | Swing score per hectare (back-and-forth change beyond net change); top quarter-quad m_4411845_ne (3,060 ha with swing >= 100): 5 yearly tiles + points + hectares.gpkg in `/scratch/rxv7nr/naip_pc/_review/high_interannual_variability/`. |
 
 To rerun one: the scripts take paths/state-years as arguments (see each docstring); run them
 through `sbatch` with the environment named in their logs (`$INF_PYTHON` for geopandas/TensorFlow,
