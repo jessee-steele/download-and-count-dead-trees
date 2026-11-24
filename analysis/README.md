@@ -16,6 +16,7 @@ sit beside the scripts (logs are not versioned). Dates are 2026.
 | NIR-only zero pixels (OR 2012/2014, Nov 14) | `check_nir_zeros.py`, `wait_nir_tile.sh` | Real water/shadow/ocean, not missing data; download check relaxed (pipeline commit f663dcb, 2775e91). |
 | Landsat gaps / unreadable scenes (Nov 17-20) | `landsat_gaps.py`, `landsat_gaps_npz.py`, `check_bad_scenes.py` | OR 2012 stripes = Landsat 7 SLC-off (L7-only year, ~1.3% of hectares without a matched value). 17 scenes have a partly unreadable file on PC; tiles finished without that overpass. |
 | Dead trees vs NIRv (Nov 24) | `mortality_vs_nirv.py`, `mortality_vs_nirv.sbatch` | Hectares with ≥ 50 dead trees (masked conf map) vs Landsat peak-summer NIRv: table + density plot in `/scratch/rxv7nr/naip_pc/_analysis/`; 6.37 M ha, Spearman ρ −0.12. |
+| High-mortality, high-NIRv tiles (Nov 24) | `select_review_tiles.py`, `select_review_tiles.sbatch` | Hectares with ≥ 200 trees and NIRv ≥ the state's 90th percentile at that tree count; top 2 tiles per state (UT, CO, OR, CA, ID) copied with points to `/scratch/rxv7nr/naip_pc/_review/high_mortality_high_nirv/`. UT top tiles are November imagery. |
 
 To rerun one: the scripts take paths/state-years as arguments (see each docstring); run them
 through `sbatch` with the environment named in their logs (`$INF_PYTHON` for geopandas/TensorFlow,
