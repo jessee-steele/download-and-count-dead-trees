@@ -5,7 +5,11 @@
 # Input: or_stable_nirv_trajectory.csv (same folder as this script by default), one row per
 #   group x year with columns group, year, hectares, mean, median, p75, p90, share_ge1,
 #   share_ge50, total.
-# Output: or_stable_nirv_trajectory_ggplot.png (and .pdf) beside the CSV.
+#   (std = standard deviation across hectares, needed for the second figure)
+# Output beside the CSV:
+#   or_stable_nirv_trajectory_ggplot.png / .pdf      all groups in one panel (means)
+#   or_stable_nirv_trajectory_sd_ggplot.png / .pdf   one panel per group: mean, +-1 SD and +-0.5 SD
+#                                                    bands (cut at 0 dead trees)
 # Needs: ggplot2 (dplyr-free on purpose; base R for data handling).
 #
 # Usage:  Rscript or_stable_nirv_trajectory.R [path/to/or_stable_nirv_trajectory.csv]
@@ -74,3 +78,46 @@ png_out <- file.path(out_dir, "or_stable_nirv_trajectory_ggplot.png")
 ggsave(png_out, p, width = 8, height = 5.5, dpi = 200, bg = "#fcfcfb")
 ggsave(sub("\\.png$", ".pdf", png_out), p, width = 8, height = 5.5, bg = "#fcfcfb", device = cairo_pdf)
 message("wrote ", png_out)
+
+# ---- second figure: one panel per group with +-1 SD and +-0.5 SD bands --------------
+if ("std" %in% names(d)) {
+  d$lo1  <- pmax(d$mean - d$std, 0);     d$hi1  <- d$mean + d$std        # bands cut at 0
+  d$lo05 <- pmax(d$mean - d$std / 2, 0); d$hi05 <- d$mean + d$std / 2
+  strip <- setNames(ifelse(grepl("^All", groups),
+                           sprintf("All\n%s ha", format(d$hectares[match(groups, d$group)], big.mark = ",", trim = TRUE)),
+                           sprintf("%s\n%s ha \u00b7 %s", short, format(d$hectares[match(groups, d$group)], big.mark = ",", trim = TRUE),
+                                   sub("^[^(]*", "", groups))), groups)
+  p_sd <- ggplot(d, aes(year, mean, colour = group, fill = group)) +
+    geom_ribbon(aes(ymin = lo1, ymax = hi1), alpha = 0.15, colour = NA) +
+    geom_ribbon(aes(ymin = lo05, ymax = hi05), alpha = 0.30, colour = NA) +
+    geom_line(linewidth = 1.1) +
+    geom_point(size = 2.6, stroke = 1.2, shape = 21, fill = NA, colour = "#fcfcfb") +
+    geom_point(size = 2.2) +
+    geom_text(aes(label = sprintf("%.1f", mean)), vjust = -1.1, size = 2.9, colour = "#1f1f1d") +
+    facet_wrap(~ group, nrow = 1, labeller = as_labeller(strip)) +
+    scale_colour_manual(values = pal, guide = "none") +
+    scale_fill_manual(values = pal, guide = "none") +
+    scale_x_continuous(breaks = years, labels = ifelse(years == 2014, "", years)) +
+    scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.05))) +
+    labs(title = sprintf("%s, mean \u00b1 1 SD and \u00b1 0.5 SD", title),
+         subtitle = paste0(sub("; lines split", "; panels split", subtitle),
+                           "; light band \u00b11 SD, dark band \u00b10.5 SD across hectares (cut at 0)"),
+         x = "NAIP year", y = "Dead trees per hectare (n_trees)") +
+    theme_minimal(base_size = 11) +
+    theme(plot.background   = element_rect(fill = "#fcfcfb", colour = NA),
+          panel.grid.minor  = element_blank(),
+          panel.grid.major  = element_line(colour = "#e4e3df", linewidth = 0.3),
+          axis.line         = element_line(colour = "#6b6b66", linewidth = 0.3),
+          axis.text         = element_text(colour = "#6b6b66"),
+          strip.text        = element_text(hjust = 0, face = "bold", colour = "#1f1f1d"),
+          panel.spacing     = unit(1.2, "lines"),
+          plot.title        = element_text(colour = "#1f1f1d", size = 13),
+          plot.subtitle     = element_text(colour = "#6b6b66", size = 9),
+          plot.title.position = "plot")
+  sd_out <- file.path(out_dir, "or_stable_nirv_trajectory_sd_ggplot.png")
+  ggsave(sd_out, p_sd, width = 14, height = 4.8, dpi = 200, bg = "#fcfcfb")
+  ggsave(sub("\\.png$", ".pdf", sd_out), p_sd, width = 14, height = 4.8, bg = "#fcfcfb", device = cairo_pdf)
+  message("wrote ", sd_out)
+} else {
+  message("no 'std' column in the CSV: SD figure skipped")
+}
