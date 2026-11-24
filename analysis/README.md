@@ -19,3 +19,4 @@ sit beside the scripts (logs are not versioned). Dates are 2026.
 To rerun one: the scripts take paths/state-years as arguments (see each docstring); run them
 through `sbatch` with the environment named in their logs (`$INF_PYTHON` for geopandas/TensorFlow,
 `$PYTHON` from `pipeline_config.sh` for rasterio/STAC-only scripts).
+| `mortality_vs_nirv.py` (+ `.sbatch`) | Dead trees per ha (masked conf map) vs Landsat peak-summer NIRv for hectares with ≥ N trees: extracts a table and a density plot to `/scratch/rxv7nr/naip_pc/_analysis/` |
