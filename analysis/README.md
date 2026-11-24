@@ -19,6 +19,7 @@ sit beside the scripts (logs are not versioned). Dates are 2026.
 | High-mortality, high-NIRv tiles (Nov 24) | `select_review_tiles.py`, `select_review_tiles.sbatch` | Hectares with ≥ 200 trees and NIRv ≥ the state's 90th percentile at that tree count; top 2 tiles per state (UT, CO, OR, CA, ID) copied with points to `/scratch/rxv7nr/naip_pc/_review/high_mortality_high_nirv/`. UT top tiles are November imagery. |
 | OR time series (Nov 24) | `or_timeseries_stack.py`, `or_timeseries_stack.sbatch` | Same 14.31 M Oregon hectares in 2012/14/16/20/22 (water-masked dead trees + Landsat NIRv/SAVI): 47-band stack, per-year summary CSV and figure in `/scratch/rxv7nr/naip_pc/_analysis/or_timeseries/`. Per-year masks via steps 13/14 (`hectares_OR_<Y>_watermasked.tif`). |
 | OR change matrix (Nov 24) | `or_change_matrix.py`, `or_change_matrix.sbatch` | Per-hectare 3x3 matrix of dead-tree change (±5) vs matched-NIRv change (±0.02, ~1 SD of change on undisturbed hectares). 2012→2022: of hectares with more dead trees, 43% lost NIRv vs 23% of stable hectares. |
+| OR stable-NIRv trajectories (Nov 24) | `or_stable_nirv_trajectory.py`, `or_stable_nirv_trajectory.sbatch` | Mean dead trees per year on the 7.82 M hectares with matched NIRv within ±0.02 (2012→2022), split by dead-tree change; CSV + PNG in `_analysis/or_timeseries/`. |
 
 To rerun one: the scripts take paths/state-years as arguments (see each docstring); run them
 through `sbatch` with the environment named in their logs (`$INF_PYTHON` for geopandas/TensorFlow,
