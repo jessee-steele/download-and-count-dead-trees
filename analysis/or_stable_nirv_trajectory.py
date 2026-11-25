@@ -8,7 +8,8 @@ Lines: mean n_trees per year for all stable-NIRv hectares and split by their dea
 y0 -> y1 (increase > +margin, stable within +-margin, decrease < -margin; --tree_margin 5).
 Writes <out_dir>/or_stable_nirv_trajectory.csv (per year and group: hectares, mean, std, median,
 p75, p90, share >= 1, share >= 50, total), .png, and _sd.png (one panel per group, mean with
-+-1 SD and +-0.5 SD bands; bands cut at 0 dead trees). Run through sbatch.
++-1 SD and +-0.5 SD bands; bands cut at 0 dead trees) and _pct.png (one panel per group, median with
+25th-75th and 10th-90th percentile bands). Run through sbatch.
 """
 import argparse
 import os
@@ -47,7 +48,7 @@ def main():
         for y in YEARS:
             x = n[y][m]
             rows.append(dict(group=g, year=y, hectares=int(m.sum()), mean=x.mean(), std=x.std(ddof=1), median=np.median(x),
-                             p75=np.percentile(x, 75), p90=np.percentile(x, 90), share_ge1=np.mean(x >= 1),
+                             p10=np.percentile(x, 10), p25=np.percentile(x, 25), p75=np.percentile(x, 75), p90=np.percentile(x, 90), share_ge1=np.mean(x >= 1),
                              share_ge50=np.mean(x >= 50), total=x.sum()))
     df = pd.DataFrame(rows)
     df.to_csv(os.path.join(D, "or_stable_nirv_trajectory.csv"), index=False, float_format="%.6g")
@@ -90,6 +91,7 @@ def main():
     fig.savefig(png, dpi=200, facecolor=surf)
     print(f"wrote {png}", flush=True)
     plot_sd(df, groups, colors, a, int(stable.sum()), plt)
+    plot_pct(df, groups, colors, a, int(stable.sum()), plt)
 
 
 def plot_sd(df, groups, colors, a, n_stable, plt):
@@ -124,6 +126,43 @@ def plot_sd(df, groups, colors, a, n_stable, plt):
              "panels split by dead-tree change 2012→2022; SD across hectares (bands cut at 0)", color=muted, fontsize=8.5)
     fig.tight_layout(rect=(0, 0, 1, 0.9))
     png = os.path.join(D, "or_stable_nirv_trajectory_sd.png")
+    fig.savefig(png, dpi=200, facecolor=surf)
+    print(f"wrote {png}", flush=True)
+
+
+
+def plot_pct(df, groups, colors, a, n_stable, plt):
+    """Small multiples: median with 25th-75th (darker) and 10th-90th (light) percentile bands, shared y."""
+    ink, muted, grid, surf = "#1f1f1d", "#6b6b66", "#e4e3df", "#fcfcfb"
+    fig, axs = plt.subplots(1, 4, figsize=(14, 4.6), sharey=True, facecolor=surf)
+    top = float(df["p90"].max()) * 1.08
+    for ax, (g, m), c in zip(axs, groups.items(), colors):
+        sub = df[df.group == g]
+        ax.set_facecolor(surf)
+        ax.fill_between(sub.year, sub.p10, sub.p90, color=c, alpha=0.15, lw=0, label="10th–90th pct")
+        ax.fill_between(sub.year, sub.p25, sub.p75, color=c, alpha=0.30, lw=0, label="25th–75th pct")
+        ax.plot(sub.year, sub["median"], color=c, lw=2.2, marker="o", ms=6, mec=surf, mew=1.8, label="Median")
+        for x, v in zip(sub.year, sub["median"]):
+            ax.annotate(f"{v:.0f}", (x, v), textcoords="offset points", xytext=(0, 8), ha="center", fontsize=8, color=ink)
+        name = g.split(" (")[0].replace("All stable-NIRv hectares", "All")
+        ax.set_title(f"{name}\n", loc="left", fontsize=11, fontweight="bold")
+        ax.text(0, 1.02, f"{int(m.sum()):,} ha" + ("" if name == "All" else f" · {g[g.index('('):]}"),
+                transform=ax.transAxes, color=muted, fontsize=8.5)
+        ax.set_xticks(YEARS); ax.set_xticklabels([str(y) if y != 2014 else "" for y in YEARS])
+        ax.set_ylim(0, top)
+        ax.set_xlabel("NAIP year")
+        ax.grid(color=grid, linewidth=0.6); ax.set_axisbelow(True)
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+    axs[0].set_ylabel("Dead trees per hectare (n_trees)")
+    axs[0].legend(frameon=False, loc="upper left", fontsize=8.5)
+    fig.suptitle(f"OR: dead trees on hectares with stable NIRv {a.y0}–{a.y1}, median with percentile bands", x=0.01,
+                 ha="left", fontsize=12)
+    fig.text(0.01, 0.905, f"{n_stable:,} hectares with date-matched NIRv change within ±{a.nirv_margin:g}; "
+             "panels split by dead-tree change 2012→2022; dark band 25th–75th, light band 10th–90th percentile across hectares",
+             color=muted, fontsize=8.5)
+    fig.tight_layout(rect=(0, 0, 1, 0.9))
+    png = os.path.join(D, "or_stable_nirv_trajectory_pct.png")
     fig.savefig(png, dpi=200, facecolor=surf)
     print(f"wrote {png}", flush=True)
 

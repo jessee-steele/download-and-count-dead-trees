@@ -10,6 +10,8 @@
 #   or_stable_nirv_trajectory_ggplot.png / .pdf      all groups in one panel (means)
 #   or_stable_nirv_trajectory_sd_ggplot.png / .pdf   one panel per group: mean, +-1 SD and +-0.5 SD
 #                                                    bands (cut at 0 dead trees)
+#   or_stable_nirv_trajectory_pct_ggplot.png / .pdf  one panel per group: median, 25th-75th and
+#                                                    10th-90th percentile bands
 # Needs: ggplot2 (dplyr-free on purpose; base R for data handling).
 #
 # Usage:  Rscript or_stable_nirv_trajectory.R [path/to/or_stable_nirv_trajectory.csv]
@@ -120,4 +122,26 @@ if ("std" %in% names(d)) {
   message("wrote ", sd_out)
 } else {
   message("no 'std' column in the CSV: SD figure skipped")
+}
+
+# ---- third figure: one panel per group, median with 25-75th and 10-90th percentile bands
+if (exists("p_sd") && all(c("p10", "p25", "p75", "p90") %in% names(d))) {
+  p_pct <- p_sd %+% d   # reuse theme, facets, scales, then swap the layers
+  p_pct$layers <- NULL
+  p_pct <- p_pct +
+    geom_ribbon(aes(ymin = p10, ymax = p90), alpha = 0.15, colour = NA) +
+    geom_ribbon(aes(ymin = p25, ymax = p75), alpha = 0.30, colour = NA) +
+    geom_line(aes(y = median), linewidth = 1.1) +
+    geom_point(aes(y = median), size = 2.6, stroke = 1.2, shape = 21, fill = NA, colour = "#fcfcfb") +
+    geom_point(aes(y = median), size = 2.2) +
+    geom_text(aes(y = median, label = sprintf("%.0f", median)), vjust = -1.1, size = 2.9, colour = "#1f1f1d") +
+    labs(title = sprintf("%s, median with percentile bands", title),
+         subtitle = paste0(sub("; lines split", "; panels split", subtitle),
+                           "; dark band 25th\u201375th, light band 10th\u201390th percentile across hectares"))
+  pct_out <- file.path(out_dir, "or_stable_nirv_trajectory_pct_ggplot.png")
+  ggsave(pct_out, p_pct, width = 14, height = 4.8, dpi = 200, bg = "#fcfcfb")
+  ggsave(sub("\\.png$", ".pdf", pct_out), p_pct, width = 14, height = 4.8, bg = "#fcfcfb", device = cairo_pdf)
+  message("wrote ", pct_out)
+} else {
+  message("no p10/p25/p75/p90 columns in the CSV: percentile figure skipped")
 }
