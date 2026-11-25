@@ -13,6 +13,8 @@
 # Needs: ggplot2.
 #
 # Usage:  Rscript or_stable_nirv_by_level.R [path/to/or_stable_nirv_by_level.csv]
+# Also works on the 1 km CSV of or_1km_stable_nirv.py (or_1km_stable_nirv_by_level.csv): the
+# unit switches to km2 cells when the file name contains "1km", and outputs are named after the CSV.
 
 library(ggplot2)
 
@@ -27,7 +29,12 @@ levels_order <- c("High NIRv", "Medium NIRv", "Low NIRv")
 groups <- unique(d$group)
 short  <- setNames(sub(" \\(.*$", "", groups), groups); short[grepl("^All", groups)] <- "All"
 pal    <- setNames(c("#1f1f1d", "#e07b28", "#2a78d6", "#1a9e77"), groups)
-title  <- "OR: dead trees on hectares with stable NIRv 2012–2022 by NIRv level"
+is_1km <- grepl("1km", basename(csv))
+unit   <- if (is_1km) "km\u00b2 cell" else "hectare"   # "dead trees per <unit>"
+cell   <- if (is_1km) "km\u00b2" else "ha"              # count label
+tm_lab <- sub("^.*(\u00b1[0-9.]+).*$", "\\1", grep("stable \\(", unique(d$group), value = TRUE)[1])  # dead-tree margin
+prefix <- sub("\\.csv$", "", basename(csv))           # output file names follow the CSV
+title  <- sprintf("OR: dead trees on %ss with stable NIRv 2012\u20132022 by NIRv level", unit)
 # ---------------------------------------------------------------------------------------
 
 lv_lab <- sapply(levels_order, function(l) {
@@ -60,13 +67,13 @@ save2 <- function(p, name, w, h) {
 }
 ha_lab <- function(x) {   # "n ha" label per panel, from the first year's row
   r <- x[x$year == min(years), ]
-  r$lab <- paste0(format(r$hectares, big.mark = ",", trim = TRUE), " ha")
+  r$lab <- paste0(format(r$hectares, big.mark = ",", trim = TRUE), paste0(" ", cell))
   r
 }
 
 # ---- 1: means, one panel per NIRv level -----------------------------------------------
 ends <- d[d$year == max(years), ]
-ends$lab <- sprintf("%s\n%s ha", ends$grp_short, format(ends$hectares, big.mark = ",", trim = TRUE))
+ends$lab <- sprintf("%s\n%s %s", ends$grp_short, format(ends$hectares, big.mark = ",", trim = TRUE), cell)
 gap <- max(d$mean) * 0.085                      # spread end labels within each panel so they do not overlap
 ends <- do.call(rbind, lapply(split(ends, ends$level), function(e) {
   e <- e[order(e$mean), ]; e$ylab <- e$mean
@@ -88,9 +95,9 @@ p1 <- ggplot(d, aes(year, mean, colour = group, group = group)) +
   scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.06))) +
   labs(title = title,
        subtitle = "Date-matched NIRv change within ±0.02; NIRv level = terciles of mean NIRv over the five years; lines split by dead-tree change 2012→2022",
-       x = "NAIP year", y = "Mean dead trees per hectare (n_trees)") +
+       x = "NAIP year", y = paste("Mean dead trees per", unit)) +
   theme_dv
-save2(p1, "or_stable_nirv_by_level_ggplot.png", 14, 5)
+save2(p1, paste0(prefix, "_ggplot.png"), 14, 5)
 
 # ---- 2 and 3: grids, rows = NIRv level, columns = dead-tree group ---------------------
 grid_plot <- function(kind) {
@@ -98,11 +105,11 @@ grid_plot <- function(kind) {
     d$line <- d$mean
     d$lo_out <- pmax(d$mean - d$std, 0);     d$hi_out <- d$mean + d$std
     d$lo_in  <- pmax(d$mean - d$std / 2, 0); d$hi_in  <- d$mean + d$std / 2
-    fmt <- "%.1f"; what <- "mean ± 1 SD (light) and ± 0.5 SD (dark); SD across hectares, bands cut at 0"
+    fmt <- "%.1f"; what <- sprintf("mean \u00b1 1 SD (light) and \u00b1 0.5 SD (dark); SD across %ss, bands cut at 0", unit)
   } else {
     d$line <- d$median
     d$lo_out <- d$p10; d$hi_out <- d$p90; d$lo_in <- d$p25; d$hi_in <- d$p75
-    fmt <- "%.0f"; what <- "median with 25th–75th (dark) and 10th–90th (light) percentiles across hectares"
+    fmt <- "%.0f"; what <- sprintf("median with 25th\u201375th (dark) and 10th\u201390th (light) percentiles across %ss", unit)
   }
   ggplot(d, aes(year, line, colour = group, fill = group)) +
     geom_ribbon(aes(ymin = lo_out, ymax = hi_out), alpha = 0.15, colour = NA) +
@@ -118,9 +125,9 @@ grid_plot <- function(kind) {
     scale_fill_manual(values = pal, guide = "none") +
     x_scale +
     scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.08))) +
-    labs(title = title, subtitle = paste0("Rows: NIRv level; columns: dead-tree change 2012→2022 (±5); ", what),
-         x = "NAIP year", y = "Dead trees per hectare (n_trees)") +
+    labs(title = title, subtitle = paste0("Rows: NIRv level; columns: dead-tree change 2012→2022 (", tm_lab, if (is_1km) " per km\u00b2" else "", "); ", what),
+         x = "NAIP year", y = paste("Dead trees per", unit)) +
     theme_dv
 }
-save2(grid_plot("sd"),  "or_stable_nirv_by_level_sd_ggplot.png",  14, 10)
-save2(grid_plot("pct"), "or_stable_nirv_by_level_pct_ggplot.png", 14, 10)
+save2(grid_plot("sd"),  paste0(prefix, "_sd_ggplot.png"),  14, 10)
+save2(grid_plot("pct"), paste0(prefix, "_pct_ggplot.png"), 14, 10)

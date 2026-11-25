@@ -89,6 +89,13 @@ def main():
     plot_grid(df, a, plt, "pct")
 
 
+# Plot settings; or_1km_stable_nirv.py overrides these to reuse the figures at 1 km.
+OUT_PREFIX = os.path.join(D, "or_stable_nirv_by_level")
+UNIT = "hectare"         # y-axis "dead trees per <UNIT>"
+CELL = "ha"              # count label in panels
+SCALE_NOTE = ""          # appended to the subtitle
+
+
 def short(g):
     return g.split(" (")[0].replace("All stable-NIRv hectares", "All")
 
@@ -116,7 +123,7 @@ def plot_means(df, a, plt):
             sub = sl[sl.group == g]
             ax.plot(sub.year, sub["mean"], color=c, lw=3 if g.startswith("All") else 2, marker="o", ms=6, mec=SURF, mew=1.8)
             last = sub.iloc[-1]
-            ends.append([float(last["mean"]), f"{short(g)}\n{int(last.hectares):,} ha"])
+            ends.append([float(last["mean"]), f"{short(g)}\n{int(last.hectares):,} {CELL}"])
         ends.sort()                                   # spread end labels so they do not overlap
         gap = top * 0.085
         for k in range(1, len(ends)):
@@ -128,12 +135,12 @@ def plot_means(df, a, plt):
         ax.set_ylim(0, top)
         ax.set_xlabel("NAIP year")
         ax.set_title(level_label(sl), loc="left", fontsize=10.5, fontweight="bold")
-    axs[0].set_ylabel("Mean dead trees per hectare (n_trees)")
-    fig.suptitle(f"OR: dead trees on hectares with stable NIRv {a.y0}–{a.y1}, by NIRv level", x=0.01, ha="left", fontsize=12)
-    fig.text(0.01, 0.905, f"Date-matched NIRv change within ±{a.nirv_margin:g}; NIRv level = terciles of each hectare's mean "
-             f"NIRv over the five years; lines split by dead-tree change {a.y0}→{a.y1}", color=MUTED, fontsize=8.5)
+    axs[0].set_ylabel(f"Mean dead trees per {UNIT}")
+    fig.suptitle(f"OR: dead trees on {UNIT}s with stable NIRv {a.y0}–{a.y1}, by NIRv level", x=0.01, ha="left", fontsize=12)
+    fig.text(0.01, 0.905, f"Date-matched NIRv change within ±{a.nirv_margin:g}; NIRv level = terciles of each {UNIT}'s mean "
+             f"NIRv over the five years; lines split by dead-tree change {a.y0}→{a.y1}{SCALE_NOTE}", color=MUTED, fontsize=8.5)
     fig.tight_layout(rect=(0, 0, 1, 0.9))
-    png = os.path.join(D, "or_stable_nirv_by_level.png")
+    png = OUT_PREFIX + ".png"
     fig.savefig(png, dpi=200, facecolor=SURF)
     print(f"wrote {png}", flush=True)
 
@@ -160,23 +167,23 @@ def plot_grid(df, a, plt, kind):
                 ax.annotate(fmt.format(v), (x, v), textcoords="offset points", xytext=(0, 7), ha="center", fontsize=7.5, color=INK)
             style(ax)
             ax.set_ylim(0, top)
-            ax.text(0, 1.03, f"{int(sub.hectares.iloc[0]):,} ha", transform=ax.transAxes, color=MUTED, fontsize=8)
+            ax.text(0, 1.03, f"{int(sub.hectares.iloc[0]):,} {CELL}", transform=ax.transAxes, color=MUTED, fontsize=8)
             if i == 0:
                 ax.set_title(f"{short(g)}\n", loc="left", fontsize=11, fontweight="bold")
             if j == 0:
-                ax.set_ylabel(f"{lv}\nmean NIRv {sub.nirv_lo.iloc[0]:.3f}–{sub.nirv_hi.iloc[0]:.3f}\n\nDead trees per hectare",
+                ax.set_ylabel(f"{lv}\nmean NIRv {sub.nirv_lo.iloc[0]:.3f}–{sub.nirv_hi.iloc[0]:.3f}\n\nDead trees per {UNIT}",
                               fontsize=9.5)
             if i == 2:
                 ax.set_xlabel("NAIP year")
     axs[0, 0].legend(frameon=False, loc="upper left", fontsize=8)
     what = "mean ± 1 SD and ± 0.5 SD" if kind == "sd" else "median with 25th–75th and 10th–90th percentile bands"
-    fig.suptitle(f"OR: dead trees on hectares with stable NIRv {a.y0}–{a.y1} by NIRv level, {what}", x=0.01, ha="left", fontsize=12)
-    fig.text(0.01, 0.953, f"Rows: terciles of each hectare's mean date-matched NIRv (change within ±{a.nirv_margin:g}); "
+    fig.suptitle(f"OR: dead trees on {UNIT}s with stable NIRv {a.y0}–{a.y1} by NIRv level, {what}", x=0.01, ha="left", fontsize=12)
+    fig.text(0.01, 0.953, f"Rows: terciles of each {UNIT}'s mean date-matched NIRv (change within ±{a.nirv_margin:g}); "
              f"columns: dead-tree change {a.y0}→{a.y1} (±{a.tree_margin:g})" +
-             ("; SD across hectares, bands cut at 0" if kind == "sd" else "; percentiles across hectares"),
+             (f"; SD across {UNIT}s, bands cut at 0" if kind == "sd" else f"; percentiles across {UNIT}s") + SCALE_NOTE,
              color=MUTED, fontsize=8.5)
     fig.tight_layout(rect=(0, 0, 1, 0.95))
-    png = os.path.join(D, f"or_stable_nirv_by_level_{kind}.png")
+    png = f"{OUT_PREFIX}_{kind}.png"
     fig.savefig(png, dpi=200, facecolor=SURF)
     print(f"wrote {png}", flush=True)
 
