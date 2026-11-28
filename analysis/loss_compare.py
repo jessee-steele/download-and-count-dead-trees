@@ -22,6 +22,7 @@ Outputs in _analysis/loss_compare/:
   loss_compare_<ST>_<YEAR>_missed_vs_flagged.csv   medians/shares of covariates
   loss_compare_<ST>_<YEAR>_by_nirv.csv      share flagged by NIRv decile x dead-tree bin (w5)
   loss_compare_<ST>_<YEAR>_by_nirv_windows.csv   same for every product and window (+ _by_nirv_windows.png)
+  loss_compare_<ST>_<YEAR>_low_nirv_windows.csv   missed rate by NIRv tercile x dead-tree bin for each window
   loss_compare_<ST>_<YEAR>_low_nirv.csv     low-NIRv test: missed rate by NIRv tercile x dead-tree bin and
                                             x dominant LCMS land cover, with the high-confidence share
                                             (n_trees_conf50 / n_trees) of missed vs flagged hectares
@@ -200,6 +201,20 @@ def main():
                                  conf50_flagged=float(np.nanmedian(v["conf50_share"][m & ~missed])) if (m & ~missed).any() else np.nan))
     ln = pd.DataFrame(rows)
     ln.to_csv(os.path.join(OUT, f"loss_compare_{otag}_low_nirv.csv"), index=False, float_format="%.5g")
+    # missed rate by NIRv tercile and dead-tree bin for every loss window (same terciles)
+    rows = []
+    for w in ("w5", "w10", "all"):
+        miss_w = mort & ~fl[("Either product", w)]
+        for tl in ("Low NIRv", "Medium NIRv", "High NIRv"):
+            for b in [(a.min_trees, np.inf)] + tb:
+                m = (n >= b[0]) & (n <= b[1]) & (terc == tl)
+                rows.append(dict(window=w, nirv_tercile=tl, nirv_cut_low_med=t3[0], nirv_cut_med_high=t3[1],
+                                 trees="all ≥ %g" % a.min_trees if b == (a.min_trees, np.inf) else lab(b),
+                                 hectares=int(m.sum()), missed=float(miss_w[m].mean()) if m.any() else np.nan))
+    lnw = pd.DataFrame(rows)
+    lnw.to_csv(os.path.join(OUT, f"loss_compare_{otag}_low_nirv_windows.csv"), index=False, float_format="%.5g")
+    print("missed rate by NIRv tercile per window:")
+    print(lnw.pivot_table(index=["window", "nirv_tercile"], columns="trees", values="missed", sort=False).round(3).to_string())
     print(f"\nlow-NIRv test: NIRv terciles of mortality hectares cut at {t3[0]:.3f}, {t3[1]:.3f}")
     print("missed rate (neither product, w5) by NIRv tercile and dead-tree bin:")
     print(ln[ln.landcover == "All"].pivot_table(index="nirv_tercile", columns="trees", values="missed", sort=False)
