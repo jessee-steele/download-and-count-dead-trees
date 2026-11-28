@@ -19,7 +19,8 @@ hectares (covered_frac >= 0.99) are used.
 Outputs in _analysis/loss_compare/:
   loss_compare_<ST>_<YEAR>_by_trees.csv     share flagged per dead-tree bin, product and window
   loss_compare_<ST>_<YEAR>_missed_vs_flagged.csv   medians/shares of covariates
-  loss_compare_<ST>_<YEAR>_by_nirv.csv      share flagged by NIRv decile x dead-tree bin
+  loss_compare_<ST>_<YEAR>_by_nirv.csv      share flagged by NIRv decile x dead-tree bin (w5)
+  loss_compare_<ST>_<YEAR>_by_nirv_windows.csv   same for every product and window (+ _by_nirv_windows.png)
   loss_compare_<ST>_<YEAR>_low_nirv.csv     low-NIRv test: missed rate by NIRv tercile x dead-tree bin and
                                             x dominant LCMS land cover, with the high-confidence share
                                             (n_trees_conf50 / n_trees) of missed vs flagged hectares
@@ -154,6 +155,20 @@ def main():
                              treecover2000_median=float(np.nanmedian(v["hansen_treecover2000"][m])) if m.any() else np.nan))
     bn = pd.DataFrame(rows)
     bn.to_csv(os.path.join(OUT, f"loss_compare_{tag}_by_nirv.csv"), index=False, float_format="%.5g")
+    # same, for every product and loss window (earlier loss counts too)
+    rows = []
+    for b in tb:
+        mb = (n >= b[0]) & (n <= b[1]) & np.isfinite(v["nirv_summer"])
+        for k in range(10):
+            m = mb & (q == k)
+            for (p, w), f in fl.items():
+                rows.append(dict(trees=lab(b), nirv_decile=k + 1, nirv_median=float(np.nanmedian(v["nirv_summer"][m])),
+                                 product=p, window=w, hectares=int(m.sum()), share_flagged=float(f[m].mean())))
+    bnw = pd.DataFrame(rows)
+    bnw.to_csv(os.path.join(OUT, f"loss_compare_{tag}_by_nirv_windows.csv"), index=False, float_format="%.5g")
+    print("\nshare flagged by either product, by NIRv decile, per window:")
+    print(bnw[bnw["product"] == "Either product"].pivot_table(index=["window", "trees"], columns="nirv_decile",
+          values="share_flagged", sort=False).round(3).to_string(), flush=True)
     print("\nshare flagged by either product (w5), by summer-NIRv decile of mortality hectares:")
     print(bn.pivot_table(index="trees", columns="nirv_decile", values="flag_either", sort=False).round(3).to_string())
     print("NIRv decile edges: " + ", ".join(f"{x:.3f}" for x in dec), flush=True)
@@ -210,6 +225,7 @@ def main():
                          "ytick.color": MUTED, "text.color": INK})
     plot_by_trees(bt, a, tag, plt)
     plot_by_nirv(bn, a, tag, plt)
+    plot_by_nirv_windows(bnw, a, tag, plt)
     plot_low_nirv(ln, a, tag, plt)
     plot_map(agr, h, a, tag, plt)
 
@@ -278,6 +294,39 @@ def plot_by_nirv(bn, a, tag, plt):
              "median NIRv", color=MUTED, fontsize=8.5)
     fig.tight_layout(rect=(0, 0, 1, 0.9))
     png = os.path.join(OUT, f"loss_compare_{tag}_by_nirv.png")
+    fig.savefig(png, dpi=200, facecolor=SURF)
+    print(f"wrote {png}", flush=True)
+
+
+def plot_by_nirv_windows(bnw, a, tag, plt):
+    """Grid: rows = product (Hansen, LCMS any loss, either), columns = loss window; lines = dead-tree bins."""
+    wins = {"w5": f"{a.year - 5}–{a.year}", "w10": f"{a.year - 10}–{a.year}", "all": f"any year to {a.year}"}
+    prods = ["Hansen GFC loss", "LCMS any loss", "Either product"]
+    cols = ["#9ec5f0", "#2a78d6", "#0b3d7a"]
+    fig, axs = plt.subplots(3, 3, figsize=(14, 11), sharex=True, sharey=True, facecolor=SURF)
+    for i, p in enumerate(prods):
+        for j, (w, wl) in enumerate(wins.items()):
+            ax = axs[i, j]
+            sub = bnw[(bnw["product"] == p) & (bnw.window == w)]
+            for (t, s), c in zip(sub.groupby("trees", sort=False), cols):
+                ax.plot(s.nirv_median, s.share_flagged * 100, color=c, lw=2, marker="o", ms=4.5, mec=SURF, mew=1.1,
+                        label=f"{t} dead trees/ha")
+            style(ax)
+            ax.set_ylim(0, 102)
+            if i == 0:
+                ax.set_title(f"Loss mapped {wl}", loc="left", fontsize=11, fontweight="bold")
+            if j == 0:
+                ax.set_ylabel(f"{p}\n\nMortality hectares flagged (%)", fontsize=9.5)
+            if i == 2:
+                ax.set_xlabel("Peak-summer NIRv (decile medians)")
+    axs[0, 0].legend(frameon=False, fontsize=8.5, loc="lower left")
+    fig.suptitle(f"{tag.replace('_', ' ')}: NAIP mortality hectares flagged by Landsat loss products, by NIRv and loss window",
+                 x=0.01, ha="left", fontsize=12)
+    fig.text(0.01, 0.955, f"Hectares with ≥ {a.min_trees:g} NAIP dead trees split into NIRv deciles; flagged = product loss on "
+             f"≥ {a.flag_frac:g} of the hectare in the window; Hansen GFC v1.13 (from 2001), LCMS v2025-11 any vegetation "
+             "loss (from 1985)", color=MUTED, fontsize=8.5)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    png = os.path.join(OUT, f"loss_compare_{tag}_by_nirv_windows.png")
     fig.savefig(png, dpi=200, facecolor=SURF)
     print(f"wrote {png}", flush=True)
 
