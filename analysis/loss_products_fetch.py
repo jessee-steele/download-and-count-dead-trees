@@ -30,6 +30,13 @@ plus
   lc_trees (1), lc_shrub_trees (3), lc_grass_trees (4), lc_barren_trees (5), lc_shrub_grass (7-10),
   lc_barren (11-12), lc_other (13-14: snow/ice, water) -> <out>/loss_products_<ST>_<YEAR>_lc.tif
 
+--merged: instead of a state-year hectare map, use the window of the merged multi-state map
+(_merged/hectares_merged_md1_clipped_watermasked_forest1985.tif grid) covering one state, keeping only
+cells inside that state (merged_state_id.tif from make_state_id_raster.py) that have data; the year
+is that state's NAIP year in the merged map (unless --year is given). Output
+<out>/loss_products_merged_<ST>_<YEAR>[_lc].tif on that window of the merged grid.
+Earth Engine compute is profiled on every request and the total EECU-seconds printed.
+
 Output: <out>/loss_products_<ST>_<YEAR>.tif (float32, NaN outside the hectare map's data), one
 request per block of the grid (blocks with no hectare data are skipped). Uses the GEE service
 account of download_naip_from_gee (init_ee). Run through sbatch (loss_products_fetch.sbatch).
@@ -91,10 +98,40 @@ def build_lc_image(ee, year):
     return img.toFloat().reduceResolution(ee.Reducer.mean(), maxPixels=1024)
 
 
+def profile_eecu(ee, ids):
+    """Sum EECU-seconds over Earth Engine profiles (as download_naip_from_gee/pipeline/05_eecu_probe.py)."""
+    import re
+    get = ee.ApiFunction.lookup("Profile.getProfiles").call
+    total = 0.0
+    for k in range(0, len(ids), 40):
+        for attempt in range(8):
+            try:
+                text = get(ids=ids[k:k + 40]).getInfo()
+                break
+            except Exception:
+                time.sleep(5 * (attempt + 1))
+        else:
+            print("  could not fetch some profiles; EECU total is a lower bound", flush=True)
+            continue
+        header = None
+        for line in text.splitlines():
+            cols = re.split(r"\s{2,}", line.strip())
+            if header is None and any("EECU" in c for c in cols):
+                header = next(i for i, c in enumerate(cols) if "EECU" in c)
+                continue
+            if header is not None and len(cols) > header:
+                try:
+                    total += float(cols[header])
+                except ValueError:
+                    pass
+    return total
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--state", default="OR")
-    ap.add_argument("--year", type=int, default=2022)
+    ap.add_argument("--year", type=int, default=None, help="Default 2022, or the state's merged-map year with --merged")
+    ap.add_argument("--merged", action="store_true")
     ap.add_argument("--block", type=int, default=512)
     ap.add_argument("--out", default=os.path.join(ROOT, "_analysis", "loss_compare"))
     ap.add_argument("--landcover_only", action="store_true")
@@ -103,10 +140,35 @@ def main():
     import rasterio
     import naip_common as nc
     nc.init_ee()
-    ref = os.path.join(ROOT, f"{a.state}_{a.year}", "hectares", f"hectares_{a.state}_{a.year}.tif")
-    r = rasterio.open(ref)
-    has = np.isfinite(r.read(1))
-    T = r.transform
+    if a.merged:
+        import pandas as pd
+        from rasterio.windows import Window
+        sid = pd.read_csv(os.path.join(a.out, "merged_state_id.csv"))
+        row = sid[sid.state == a.state].iloc[0]
+        a.year = a.year or int(row.year)
+        ids_src = rasterio.open(os.path.join(a.out, "merged_state_id.tif"))
+        ids = ids_src.read(1)
+        rr, cc = np.nonzero(ids == row.id)
+        win = Window(cc.min(), rr.min(), cc.max() - cc.min() + 1, rr.max() - rr.min() + 1)
+        ref = os.path.join(ROOT, "_merged", "hectares_merged_md1_clipped_watermasked_forest1985.tif")
+        src = rasterio.open(ref)
+        assert src.transform == ids_src.transform
+        has = np.isfinite(src.read(1, window=win)) & (ids[win.row_off:win.row_off + win.height,
+                                                          win.col_off:win.col_off + win.width] == row.id)
+        T = src.window_transform(win)
+
+        class _R:      # window stand-in for the state-year map below
+            width, height, crs, transform = int(win.width), int(win.height), src.crs, T
+        r = _R()
+        tag = f"merged_{a.state}_{a.year}"
+        print(f"{a.state}: merged-map window {win}, year {a.year}, cells with data {has.sum():,}", flush=True)
+    else:
+        a.year = a.year or 2022
+        ref = os.path.join(ROOT, f"{a.state}_{a.year}", "hectares", f"hectares_{a.state}_{a.year}.tif")
+        r = rasterio.open(ref)
+        has = np.isfinite(r.read(1))
+        T = r.transform
+        tag = f"{a.state}_{a.year}"
     img = build_lc_image(ee, a.year) if a.landcover_only else build_image(ee, a.year)
     names = img.bandNames().getInfo()
     print(f"{ref}: {r.width} x {r.height}; {len(names)} bands: {names}", flush=True)
@@ -115,6 +177,7 @@ def main():
               if has[r0:r0 + a.block, c0:c0 + a.block].any()]
     print(f"{len(blocks)} blocks with data", flush=True)
     t0 = time.time()
+    prof_ids = []
     for i, (r0, c0) in enumerate(blocks):
         h, w = min(a.block, r.height - r0), min(a.block, r.width - c0)
         x0, y0 = T * (c0, r0)
@@ -124,7 +187,8 @@ def main():
                                             "shearY": 0, "scaleY": T.e, "translateY": y0}}}
         for attempt in range(6):
             try:
-                arr = np.load(io.BytesIO(ee.data.computePixels(req)))
+                with ee.data.profiling(prof_ids.append):
+                    arr = np.load(io.BytesIO(ee.data.computePixels(req)))
                 break
             except Exception as e:  # transient EE errors: back off and retry
                 print(f"  block {i} attempt {attempt}: {str(e)[:200]}", flush=True)
@@ -136,8 +200,11 @@ def main():
         if i % 10 == 0 or i == len(blocks) - 1:
             print(f"  {i + 1}/{len(blocks)} blocks, {time.time() - t0:.0f}s", flush=True)
     out[:, ~has] = np.nan
+    eecu = profile_eecu(ee, prof_ids)
+    print(f"Earth Engine compute: {eecu:,.0f} EECU-s ({eecu / 3600:.2f} EECU-h) for {len(blocks)} blocks "
+          f"({eecu / max(len(blocks), 1):.1f} per block; {len(prof_ids)} profiles)", flush=True)
     os.makedirs(a.out, exist_ok=True)
-    dst = os.path.join(a.out, f"loss_products_{a.state}_{a.year}{'_lc' if a.landcover_only else ''}.tif")
+    dst = os.path.join(a.out, f"loss_products_{tag}{'_lc' if a.landcover_only else ''}.tif")
     prof = dict(driver="GTiff", width=r.width, height=r.height, count=len(names), dtype="float32", crs=r.crs,
                 transform=T, nodata=np.nan, compress="deflate", predictor=3, tiled=True, blockxsize=512, blockysize=512)
     with rasterio.open(dst, "w", **prof) as o:
