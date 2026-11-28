@@ -8,8 +8,8 @@ Read-only use of ~/us-tree-detection-geo-share:
     scripts/evaluate_split.py from best.weights.h5 (the same weights the pipeline uses;
     checked against the pipeline's SHA256SUMS below);
   * labels: prepared_1m_mixed_3sd_split{k}_frac1_FINETUNE.hdf5 ({split}/gt, {split}/names);
-  * scoring: utils.evaluate.evaluate (Hungarian matching, max_distance 10 px, as
-    evaluate_split.py), peaks via utils.segmentation.find_peaks (method "peak").
+  * scoring: utils.evaluate.evaluate (Hungarian matching within --max_distance px, default 6 m;
+    the first run, results_min_distance.csv, used 10 px as evaluate_split.py), peaks via utils.segmentation.find_peaks (method "peak").
 Ensemble: test only. The 137 test patches are the same in all 5 splits (checked by name),
 so no model saw them in training. Val sets differ per split and each is part of the
 other splits' training data, so an ensemble val score would be leaky and is not computed.
@@ -27,6 +27,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 INFERENCE_DIR = os.path.join(HERE, "..", "inference")
 PIPE = os.path.join(HERE, "..", "download_naip_from_pc", "pipeline")
 # utils.segmentation imports the module named by --config at import time
+MAXD = 6.0
+for _i, _x in enumerate(sys.argv):   # --max_distance D (px = m); default 6 (the first run used 10)
+    if _x == "--max_distance":
+        MAXD = float(sys.argv[_i + 1])
 sys.argv += ["--config", "config_ensemble_spe500"]
 sys.path.insert(0, INFERENCE_DIR)   # for the config module only
 sys.path.insert(0, GEO)             # utils.* from the original repo (takes precedence)
@@ -73,7 +77,7 @@ def names_of(f, split):
 
 def score(gts, preds, md, pv):
     r = evaluate(gts=gts, preds=preds, method="peak", min_distance=md, threshold_rel=None,
-                 threshold_abs=pv, max_distance=10, h_value=0.2)
+                 threshold_abs=pv, max_distance=MAXD, h_value=0.2)
     n_gt = np.array([(g > 0).sum() for g in gts])
     n_pr = np.array([len(find_peaks(p, method="peak", min_distance=md, threshold_abs=pv,
                                      threshold_rel=None, h_value=0.2)[0]) for p in preds])
@@ -117,7 +121,7 @@ def main():
     print("ensemble test: done", flush=True)
 
     df = pd.DataFrame(rows)
-    out = os.path.join(HERE, "results_min_distance.csv")
+    out = os.path.join(HERE, "results_min_distance.csv" if MAXD == 10 else f"results_min_distance_{MAXD:g}m.csv")
     df.to_csv(out, index=False)
     pd.set_option("display.width", 200)
     fmt = {c: "{:.3f}".format for c in ["precision", "recall", "f1", "rmse_px", "count_ratio", "count_ratio_dense25"]}

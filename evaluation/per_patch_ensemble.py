@@ -6,7 +6,8 @@ shared by all 5 splits (no model saw them in training).
 
 Matching exactly as utils.evaluate.evaluate / evaluate_split.py: peaks by
 utils.segmentation.find_peaks (method "peak"), labelled trees = gt > 0, Hungarian matching
-(utils.evaluate.find_matching) with max_distance 10 px (10 m).
+(utils.evaluate.find_matching) within --max_distance px (default 6 = 6 m; the first version of
+this file, per_patch_ensemble_md1.csv, used 10 m).
 
 Writes evaluation/per_patch_ensemble_md1.csv, one row per patch:
   patch, state, year, area_ha (valid 1 m pixels / 10,000, as evaluate_split.py),
@@ -44,7 +45,12 @@ from utils.evaluate import find_matching  # noqa: E402
 from utils.segmentation import find_peaks  # noqa: E402
 
 NAME = "log_vgg_bs12_spe500_fp0d7_att0d1_reg0_foc0d7_scl0d5_aug_unit_prepared_1m_mixed_3sd_split{}_frac1_FINETUNE_freeze0"
-PV, MD, MAXD = 0.35, 1, 10
+import argparse  # noqa: E402
+_ap = argparse.ArgumentParser()
+_ap.add_argument("--max_distance", type=float, default=6, help="Matching distance in px (= m); was 10 before 2026-11-28")
+_ap.add_argument("--config")
+_A = _ap.parse_args()
+PV, MD, MAXD = 0.35, 1, _A.max_distance
 HA = 100                     # px (1 m) per hectare side
 
 with h5py.File(os.path.join(GEO, "prepared_1m_mixed_3sd_split1_frac1_FINETUNE.hdf5"), "r") as f:
@@ -91,7 +97,7 @@ for name, gt, pred, area in zip(names, gts, preds, area_ha):
                                            "n_ha_with_points"]},
     })
 df = pd.DataFrame(rows)
-out = os.path.join(HERE, "per_patch_ensemble_md1.csv")
+out = os.path.join(HERE, "per_patch_ensemble_md1.csv" if MAXD == 10 else f"per_patch_ensemble_md1_{MAXD:g}m.csv")
 df.to_csv(out, index=False, float_format="%.4f")
 
 T = df[["tp", "fp", "fn"]].sum()

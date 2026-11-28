@@ -11,4 +11,4 @@ source "$HOME/download-and-count-dead-trees/download_naip_from_pc/pipeline/pipel
 module purge
 module load $INF_MODULES
 export PYTHONNOUSERSITE=1 SM_FRAMEWORK=tf.keras
-"$INF_PYTHON" -u "$HOME/download-and-count-dead-trees/evaluation/per_patch_ensemble.py"
+"$INF_PYTHON" -u "$HOME/download-and-count-dead-trees/evaluation/per_patch_ensemble.py" "$@"
