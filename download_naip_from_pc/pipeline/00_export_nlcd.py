@@ -11,6 +11,9 @@ cross the border are fully covered), on NLCD's own 30 m grid:
   --product landcover         _reference/nlcd2008_landcover/<ST>.tif
         the NLCD class codes themselves (11 open water, 21-24 developed, 41-43 forest, 90/95
         wetlands, ...), 0 = no data  (water_frac and other land-cover masks, step 13)
+  --product landcover --nlcd_year YEAR   (YEAR != 2008) the Annual NLCD Collection 1 land cover of
+        that year (1985-; same class codes; Earth Engine community-catalog mirror of USGS,
+        pc.NLCD_ANNUAL) -> _reference/nlcd<YEAR>_landcover/<ST>.tif, e.g. 1985, the oldest
 After this, the PC pipeline never contacts Earth Engine.
 
     ./submit.sh nlcd CO OR WA                  (forest)
@@ -42,13 +45,24 @@ def main():
     ap.add_argument("--key_path", default=DEFAULT_KEY)
     ap.add_argument("--max_requests", type=int, default=8, help="Concurrent EE requests (project limit 40)")
     ap.add_argument("--overwrite", action="store_true")
+    ap.add_argument("--nlcd_year", type=int, default=2008,
+                    help="2008 = original NLCD 2008; other years = Annual NLCD (landcover product only)")
     a = ap.parse_args()
+    if a.nlcd_year != 2008 and a.product != "landcover":
+        sys.exit("--nlcd_year other than 2008 is only for --product landcover")
 
     import ee
     import geemap
     ee.Initialize(ee.ServiceAccountCredentials(SERVICE_ACCOUNT, a.key_path), project=EE_PROJECT)
 
-    nlcd = ee.Image(pc.NLCD_IMAGE).select("landcover")
+    if a.nlcd_year == 2008:
+        nlcd = ee.Image(pc.NLCD_IMAGE).select("landcover")
+    else:
+        col = ee.ImageCollection(pc.NLCD_ANNUAL).filter(ee.Filter.eq("year", a.nlcd_year))
+        if col.size().getInfo() != 1:
+            sys.exit(f"Annual NLCD {a.nlcd_year} not found in {pc.NLCD_ANNUAL}")
+        nlcd = col.first().select(0).rename("landcover")
+        print(f"Annual NLCD land cover {a.nlcd_year}: {col.first().get('system:index').getInfo()}", flush=True)
     proj = nlcd.projection().getInfo()
     crs = proj.get("crs") or proj.get("wkt")
     if a.product == "forest":
@@ -57,11 +71,11 @@ def main():
         path_of = pc.mask_path
     else:
         img = nlcd.toUint8().rename("landcover")    # class codes; outside NLCD masked -> 0
-        path_of = pc.landcover_path
+        path_of = lambda root, st: pc.landcover_path(root, st, a.nlcd_year)
 
     for st in [s.upper() for s in a.states]:
         if st in pc.NON_CONUS:
-            print(f"{st}: outside CONUS, NLCD 2008 not available; skipped", flush=True)
+            print(f"{st}: outside CONUS, NLCD not available; skipped", flush=True)
             continue
         out = path_of(a.root, st)
         if os.path.exists(out) and not a.overwrite:
@@ -79,7 +93,7 @@ def main():
                 .buffer(BUFFER_M, maxError=100).bounds(maxError=100).getInfo())
         region = ee.Geometry.Polygon(bbox["coordinates"], proj="EPSG:4326", geodesic=False)
         tmp = out + ".part.tif"
-        print(f"{st}: exporting NLCD 2008 {a.product} -> {out}", flush=True)
+        print(f"{st}: exporting NLCD {a.nlcd_year} {a.product} -> {out}", flush=True)
         geemap.download_ee_image(img, filename=tmp, region=region, crs=crs,
                                  crs_transform=proj["transform"], dtype="uint8",
                                  overwrite=True, max_requests=a.max_requests)

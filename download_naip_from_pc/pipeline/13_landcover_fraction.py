@@ -22,6 +22,9 @@ Bands (float32, NaN = no value):
 Only cells with data in the template are written (its first band finite), unless --all_cells.
 Exact GDAL band statistics are stored. Works in strips of rows.
 
+--nlcd_year YEAR uses the land cover exported with 00_export_nlcd.py --nlcd_year (default 2008;
+e.g. 1985 = Annual NLCD Collection 1, the oldest year), _reference/nlcd<YEAR>_landcover/.
+
 Default classes: pc.WATER_CLASSES = [11] (Open Water). Other options: 12 (perennial ice/snow),
 95 (emergent herbaceous wetlands), 90 (woody wetlands - a forest class here).
 Run through sbatch (jobs/landcover_fraction.sbatch / ./submit.sh landcover ...).
@@ -50,6 +53,7 @@ def main():
     ap.add_argument("--all_cells", action="store_true", help="Also write cells where the template has no data")
     ap.add_argument("--strip_rows", type=int, default=500)
     ap.add_argument("--overwrite", action="store_true")
+    ap.add_argument("--nlcd_year", type=int, default=2008)
     a = ap.parse_args()
 
     import numpy as np
@@ -66,14 +70,14 @@ def main():
         p = pc.paths(a.root, st, a.year)
         tmpl = os.path.join(p["base"], "hectares", f"hectares_{st}_{a.year}.tif")
         out = os.path.join(p["base"], "hectares", f"{a.name}_{st}_{a.year}.tif")
-        lcs = [pc.landcover_path(a.root, st)]
+        lcs = [pc.landcover_path(a.root, st, a.nlcd_year)]
     else:
         tmpl = a.template or os.path.join(a.root, "_merged", "hectares_merged_md1_clipped.tif")
         out = os.path.join(os.path.dirname(tmpl), f"{a.name}_{os.path.splitext(os.path.basename(tmpl))[0]}.tif")
-        lcs = sorted(glob.glob(os.path.join(a.root, "_reference", "nlcd2008_landcover", "*.tif")))
+        lcs = sorted(glob.glob(os.path.join(pc.landcover_dir(a.root, a.nlcd_year), "*.tif")))
     missing = [x for x in lcs if not os.path.exists(x)]
     if missing or not lcs:
-        sys.exit(f"NLCD land cover missing: {missing or 'none exported'} (./submit.sh nlcd --landcover ST ...)")
+        sys.exit(f"NLCD land cover missing: {missing or 'none exported'} (./submit.sh nlcd --landcover [--year YEAR] ST ...)")
     if os.path.exists(out) and not a.overwrite:
         sys.exit(f"{out} exists; use --overwrite")
 

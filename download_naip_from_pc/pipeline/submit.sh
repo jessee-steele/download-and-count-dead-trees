@@ -9,7 +9,8 @@
 #   ./submit.sh status [targets.csv]              one-line status per state-year
 #   ./submit.sh years ST [ST ...]                 which NAIP years Planetary Computer has (2010+)
 # One state / state-year:
-#   ./submit.sh nlcd [--landcover] ST [ST ...]    one-time NLCD 2008 forest mask (or land-cover classes)
+#   ./submit.sh nlcd [--landcover [--year YYYY]] ST [ST ...]   one-time NLCD 2008 forest mask (or land-cover
+#                                                 classes; --year: Annual NLCD land cover of that year, e.g. 1985)
 #                                                 export from Earth Engine
 #   ./submit.sh manifest ST YEAR [--overwrite]    step 1: build the tile manifest
 #   ./submit.sh download ST YEAR [--chunks SPEC]  step 2: download array (+ step 3 verify; no 5-7)
@@ -83,9 +84,9 @@ work_needed() {  # ST YEAR -> "<inference chunk spec or -> <need_clip> <need_hec
   ( load_python; "$PYTHON" "$PIPELINE_DIR/04_status.py" --root "$NAIP_ROOT" --work "$1" "$2" --chunk_size "$CHUNK_SIZE" )
 }
 
-submit_nlcd() {  # "ST ST ..." [product] -> job id
+submit_nlcd() {  # "ST ST ..." [product] [nlcd year] -> job id
   sbatch "${COMMON[@]}" --job-name="${P}_nlcd" --output="$(logdir_of _reference)/%x_%j.out" \
-    --export=ALL,STATES="$1",PRODUCT="${2:-forest}" "$PIPELINE_DIR/jobs/nlcd.sbatch"
+    --export=ALL,STATES="$1",PRODUCT="${2:-forest}",NLCD_YEAR="${3:-2008}" "$PIPELINE_DIR/jobs/nlcd.sbatch"
 }
 
 submit_verify() {  # ST YEAR [dependency-job-id]
@@ -200,11 +201,13 @@ case "$STEP" in
   nlcd)
     PRODUCT=forest
     [ "${1:-}" = "--landcover" ] && { PRODUCT=landcover; shift; }
+    NLCD_YEAR=2008
+    [ "${1:-}" = "--year" ] && { [ "$PRODUCT" = landcover ] || usage; NLCD_YEAR=$2; shift 2; }
     [ $# -ge 1 ] || usage
     STATES=$(tr 'a-z' 'A-Z' <<<"$*")
     [ -x "$EE_PYTHON" ] || { echo "EE env missing: $EE_PYTHON"; exit 1; }
-    JID=$(submit_nlcd "$STATES" "$PRODUCT")
-    echo "Submitted NLCD 2008 $PRODUCT export $JID for: $STATES  (log: $LOG_ROOT/_reference/${P}_nlcd_${JID}.out)"
+    JID=$(submit_nlcd "$STATES" "$PRODUCT" "$NLCD_YEAR")
+    echo "Submitted NLCD $NLCD_YEAR $PRODUCT export $JID for: $STATES  (log: $LOG_ROOT/_reference/${P}_nlcd_${JID}.out)"
     ;;
 
   run)
