@@ -5,7 +5,8 @@ products (Hansen GFC v1.13, USFS LCMS v2025-11) do not? Compared per hectare for
 (default OR 2022) on the 100 m EPSG:5070 grid.
 
 Inputs (all on the same hectare grid)
-  <ST_YEAR>/hectares/hectares_<ST>_<YEAR>_watermasked.tif   n_trees, covered_frac, forest_frac
+  <ST_YEAR>/hectares/hectares_<ST>_<YEAR><--map_suffix>.tif   n_trees, covered_frac, forest_frac
+      (default _watermasked; _watermasked_forest1985 = also masked to hectares >= 50% NLCD 1985 forest)
   <ST_YEAR>/landsat_vi/landsat_vi_<ST>_<YEAR>.tif           nirv_summer (peak-summer NIRv)
   _analysis/loss_compare/loss_products_<ST>_<YEAR>.tif      loss_products_fetch.py
   _analysis/loss_compare/loss_products_<ST>_<YEAR>_lc.tif   loss_products_fetch.py --landcover_only
@@ -62,12 +63,16 @@ def main():
     ap.add_argument("--year", type=int, default=2022)
     ap.add_argument("--flag_frac", type=float, default=0.05)
     ap.add_argument("--min_trees", type=float, default=25)
+    ap.add_argument("--map_suffix", default="_watermasked",
+                    help="Hectare map hectares_<ST>_<YEAR><suffix>.tif, e.g. _watermasked_forest1985 (1985-forest mask); "
+                         "outputs are named loss_compare_<ST>_<YEAR><suffix without _watermasked>_*")
     a = ap.parse_args()
     import pandas as pd
     import rasterio
     st, y = a.state, a.year
     tag = f"{st}_{y}"
-    h = rasterio.open(os.path.join(ROOT, tag, "hectares", f"hectares_{tag}_watermasked.tif"))
+    h = rasterio.open(os.path.join(ROOT, tag, "hectares", f"hectares_{tag}{a.map_suffix}.tif"))
+    otag = tag + a.map_suffix.replace("_watermasked", "")     # output name, e.g. OR_2022_forest1985
     lv = rasterio.open(os.path.join(ROOT, tag, "landsat_vi", f"landsat_vi_{tag}.tif"))
     lp = rasterio.open(os.path.join(OUT, f"loss_products_{tag}.tif"))
     assert h.transform == lv.transform == lp.transform and h.shape == lv.shape == lp.shape
@@ -105,7 +110,7 @@ def main():
         for (nm, w), f in fl.items():
             rows.append(dict(trees=lab(b), product=nm, window=w, hectares=int(m.sum()), share_flagged=f[m].mean()))
     bt = pd.DataFrame(rows)
-    bt.to_csv(os.path.join(OUT, f"loss_compare_{tag}_by_trees.csv"), index=False, float_format="%.5g")
+    bt.to_csv(os.path.join(OUT, f"loss_compare_{otag}_by_trees.csv"), index=False, float_format="%.5g")
     pd.set_option("display.width", 220)
     print("\nshare of hectares flagged, by dead trees per hectare:")
     print(bt.pivot_table(index=["window", "product"], columns="trees", values="share_flagged", sort=False)
@@ -130,7 +135,7 @@ def main():
             rec[f"lc_{c}"] = float(np.mean(lcd[m] == c))
         mv.append(rec)
     mv = pd.DataFrame(mv)
-    mv.to_csv(os.path.join(OUT, f"loss_compare_{tag}_missed_vs_flagged.csv"), index=False, float_format="%.5g")
+    mv.to_csv(os.path.join(OUT, f"loss_compare_{otag}_missed_vs_flagged.csv"), index=False, float_format="%.5g")
     print(mv.round(3).T.to_string(), flush=True)
     print("\nshare missed among mortality hectares by LCMS land cover in", y)
     for c in LC_ORDER:
@@ -154,7 +159,7 @@ def main():
                              conf50_median=float(np.nanmedian(v["conf50_share"][m])) if m.any() else np.nan,
                              treecover2000_median=float(np.nanmedian(v["hansen_treecover2000"][m])) if m.any() else np.nan))
     bn = pd.DataFrame(rows)
-    bn.to_csv(os.path.join(OUT, f"loss_compare_{tag}_by_nirv.csv"), index=False, float_format="%.5g")
+    bn.to_csv(os.path.join(OUT, f"loss_compare_{otag}_by_nirv.csv"), index=False, float_format="%.5g")
     # same, for every product and loss window (earlier loss counts too)
     rows = []
     for b in tb:
@@ -165,7 +170,7 @@ def main():
                 rows.append(dict(trees=lab(b), nirv_decile=k + 1, nirv_median=float(np.nanmedian(v["nirv_summer"][m])),
                                  product=p, window=w, hectares=int(m.sum()), share_flagged=float(f[m].mean())))
     bnw = pd.DataFrame(rows)
-    bnw.to_csv(os.path.join(OUT, f"loss_compare_{tag}_by_nirv_windows.csv"), index=False, float_format="%.5g")
+    bnw.to_csv(os.path.join(OUT, f"loss_compare_{otag}_by_nirv_windows.csv"), index=False, float_format="%.5g")
     print("\nshare flagged by either product, by NIRv decile, per window:")
     print(bnw[bnw["product"] == "Either product"].pivot_table(index=["window", "trees"], columns="nirv_decile",
           values="share_flagged", sort=False).round(3).to_string(), flush=True)
@@ -194,7 +199,7 @@ def main():
                                  conf50_missed=float(np.nanmedian(v["conf50_share"][m & missed])) if (m & missed).any() else np.nan,
                                  conf50_flagged=float(np.nanmedian(v["conf50_share"][m & ~missed])) if (m & ~missed).any() else np.nan))
     ln = pd.DataFrame(rows)
-    ln.to_csv(os.path.join(OUT, f"loss_compare_{tag}_low_nirv.csv"), index=False, float_format="%.5g")
+    ln.to_csv(os.path.join(OUT, f"loss_compare_{otag}_low_nirv.csv"), index=False, float_format="%.5g")
     print(f"\nlow-NIRv test: NIRv terciles of mortality hectares cut at {t3[0]:.3f}, {t3[1]:.3f}")
     print("missed rate (neither product, w5) by NIRv tercile and dead-tree bin:")
     print(ln[ln.landcover == "All"].pivot_table(index="nirv_tercile", columns="trees", values="missed", sort=False)
@@ -212,7 +217,7 @@ def main():
     agr[R, C] = np.where(missed, 2, np.where(mort, 1, 0))
     prof = dict(driver="GTiff", width=h.width, height=h.height, count=1, dtype="uint8", crs=h.crs, transform=h.transform,
                 nodata=255, compress="deflate", tiled=True, blockxsize=512, blockysize=512)
-    dst = os.path.join(OUT, f"loss_compare_{tag}_agreement.tif")
+    dst = os.path.join(OUT, f"loss_compare_{otag}_agreement.tif")
     with rasterio.open(dst, "w", **prof) as o:
         o.write(agr, 1)
         o.set_band_description(1, f"0 n_trees<{a.min_trees:g}; 1 mortality flagged by Hansen or LCMS loss {y - 5}-{y}; 2 missed")
@@ -223,11 +228,11 @@ def main():
     import matplotlib.pyplot as plt
     plt.rcParams.update({"font.size": 10, "axes.edgecolor": MUTED, "axes.labelcolor": INK, "xtick.color": MUTED,
                          "ytick.color": MUTED, "text.color": INK})
-    plot_by_trees(bt, a, tag, plt)
-    plot_by_nirv(bn, a, tag, plt)
-    plot_by_nirv_windows(bnw, a, tag, plt)
-    plot_low_nirv(ln, a, tag, plt)
-    plot_map(agr, h, a, tag, plt)
+    plot_by_trees(bt, a, otag, plt)
+    plot_by_nirv(bn, a, otag, plt)
+    plot_by_nirv_windows(bnw, a, otag, plt)
+    plot_low_nirv(ln, a, otag, plt)
+    plot_map(agr, h, a, otag, plt)
 
 
 def style(ax):

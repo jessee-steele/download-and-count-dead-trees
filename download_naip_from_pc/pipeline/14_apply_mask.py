@@ -2,7 +2,8 @@
 """
 Step 14 (PC) - Mask cells of a 100 m hectare map with a fraction layer (default: water).
 
-Sets every band of --input to NaN (no data) where the --mask band is >= --threshold, and writes
+Sets every band of --input to NaN (no data) where the --mask band is >= --threshold (or, with
+--below, where it is < --threshold, e.g. a forest share: drop cells that were not mostly forest), and writes
 a new map; the input is not changed. The mask band itself is appended (so the masked share is
 visible next to the counts) and the rule is stored in the file's tags.
 
@@ -34,6 +35,7 @@ def main():
     ap.add_argument("--suffix", default="_watermasked")
     ap.add_argument("--strip_rows", type=int, default=1000)
     ap.add_argument("--overwrite", action="store_true")
+    ap.add_argument("--below", action="store_true", help="Mask where the band is < --threshold instead of >=")
     a = ap.parse_args()
 
     import numpy as np
@@ -43,6 +45,7 @@ def main():
     inp = a.input or os.path.join(a.root, "_merged", "hectares_merged_md1_clipped.tif")
     msk = a.mask or os.path.join(a.root, "_merged", f"water_frac_{os.path.splitext(os.path.basename(inp))[0]}.tif")
     out = os.path.splitext(inp)[0] + a.suffix + ".tif"
+    OP = "<" if a.below else ">="
     if os.path.exists(out) and not a.overwrite:
         sys.exit(f"{out} exists; use --overwrite")
     t0 = time.time()
@@ -60,7 +63,7 @@ def main():
         cells_masked = cells_kept = 0
         trees_masked = trees50_masked = 0.0
         tmp = out + ".part.tif"
-        print(f"{inp}\n  mask {msk} band {a.band} >= {a.threshold}\n  -> {out}", flush=True)
+        print(f"{inp}\n  mask {msk} band {a.band} {OP} {a.threshold}\n  -> {out}", flush=True)
         with rasterio.open(tmp, "w", **prof) as dst:
             for r0 in range(0, src.height, a.strip_rows):
                 h = min(a.strip_rows, src.height - r0)
@@ -68,7 +71,7 @@ def main():
                 x = src.read(window=win).astype(np.float32)
                 w = m.read(mb, window=win).astype(np.float32)
                 has = np.isfinite(x[0])
-                cut = has & np.isfinite(w) & (w >= a.threshold)
+                cut = has & np.isfinite(w) & ((w < a.threshold) if a.below else (w >= a.threshold))
                 cells_masked += int(cut.sum())
                 cells_kept += int((has & ~cut).sum())
                 if di is not None:
@@ -92,7 +95,7 @@ def main():
                                     STATISTICS_MEAN=f"{mu:.6g}", STATISTICS_STDDEV=f"{np.sqrt(max(st['q'][b] / st['n'][b] - mu * mu, 0)):.6g}",
                                     STATISTICS_VALID_PERCENT=f"{100.0 * st['n'][b] / (src.width * src.height):.4g}")
             dst.update_tags(**{k: v for k, v in src.tags().items() if not k.startswith("STATISTICS")})
-            dst.update_tags(MASK=f"{os.path.basename(msk)}:{a.band} >= {a.threshold} -> NaN (all bands except {a.band})")
+            dst.update_tags(MASK=f"{os.path.basename(msk)}:{a.band} {OP} {a.threshold} -> NaN (all bands except {a.band})")
         os.replace(tmp, out)
     print(f"cells masked {cells_masked:,}; kept {cells_kept:,}", flush=True)
     if di is not None:
