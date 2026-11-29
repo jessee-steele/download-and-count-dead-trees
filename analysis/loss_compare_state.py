@@ -19,7 +19,10 @@ Outputs in _analysis/loss_compare/west/:
   <ST>_mortality.npz    one entry per mortality hectare (n_trees >= --min_trees, default 25):
                         row, col (merged grid), n_trees, conf50_share, nirv_summer, savi_summer,
                         lc (dominant LCMS land cover code, see LC_NAMES), treecover2000, slowprob_w5,
-                        flags (uint16 bit field: bit = PRODUCTS.index(p) * 3 + WINDOWS.index(w))
+                        flags (uint16 bit field: bit = PRODUCTS.index(p) * 3 + WINDOWS.index(w)),
+                        acq_doy (NAIP flight day of year of the hectare, merged map)
+  <ST>_by_trees.csv has a column season: "all" (every used hectare) and "may_aug" (only hectares flown
+  May 1 - Aug 31, day of year 121-243; NAIP years 2021-2023 are not leap years)
 Run through sbatch (loss_compare_state.sbatch --state ST).
 """
 import argparse
@@ -37,6 +40,7 @@ WINDOWS = ["w5", "w10", "all"]
 BINS = [(0, 0), (1, 4), (5, 9), (10, 24), (25, 49), (50, 99), (100, np.inf)]
 LC_NAMES = {1: "Trees", 2: "Shrubs & trees", 3: "Grass & trees", 4: "Barren & trees", 5: "Shrub / grass",
             6: "Barren", 7: "Water / snow", 0: "Mixed (< 50% one class)"}
+SEASON = (121, 243)      # May 1 - Aug 31 (day of year, non-leap years)
 LC_BANDS = ["lc_trees", "lc_shrub_trees", "lc_grass_trees", "lc_barren_trees", "lc_shrub_grass", "lc_barren", "lc_other"]
 
 
@@ -72,6 +76,8 @@ def main():
            & np.isfinite(rd(lp, "lcms_loss_w10")))
     R, C = np.nonzero(use)
     n = n[use]
+    doy = rd(m, "acq_doy", win)[use]
+    seasons = {"all": np.ones(n.size, bool), "may_aug": (doy >= SEASON[0]) & (doy <= SEASON[1])}
     v = {b: rd(lp, b)[use] for b in lp.descriptions}
     fl = {}
     for w in WINDOWS:
@@ -83,15 +89,17 @@ def main():
 
     os.makedirs(OUT, exist_ok=True)
     rows = []
-    for b in BINS:
-        mb = (n >= b[0]) & (n <= b[1])
-        for (p, w), f in fl.items():
-            rows.append(dict(state=st, year=y, trees=lab(b), product=p, window=w, hectares=int(mb.sum()),
-                             flagged=int((f & mb).sum())))
+    for sn, sm in seasons.items():
+        for b in BINS:
+            mb = (n >= b[0]) & (n <= b[1]) & sm
+            for (p, w), f in fl.items():
+                rows.append(dict(state=st, year=y, season=sn, trees=lab(b), product=p, window=w, hectares=int(mb.sum()),
+                                 flagged=int((f & mb).sum())))
     bt = pd.DataFrame(rows)
     bt["share_flagged"] = bt.flagged / bt.hectares.where(bt.hectares > 0)
     bt.to_csv(os.path.join(OUT, f"{st}_by_trees.csv"), index=False, float_format="%.5g")
-    print(bt[bt["product"] == "either"].pivot_table(index="window", columns="trees", values="share_flagged", sort=False)
+    print(f"flown May 1 - Aug 31: {seasons['may_aug'].mean():.1%} of hectares")
+    print(bt[(bt["product"] == "either") & (bt.season == "all")].pivot_table(index="window", columns="trees", values="share_flagged", sort=False)
           [[lab(b) for b in BINS]].round(3).to_string(), flush=True)
 
     mort = n >= a.min_trees
@@ -110,7 +118,8 @@ def main():
                         nirv_summer=rd(vi, "nirv_summer", win)[use][mort].astype(np.float32),
                         savi_summer=rd(vi, "savi_summer", win)[use][mort].astype(np.float32),
                         lc=dom.astype(np.uint8), treecover2000=v["hansen_treecover2000"][mort].astype(np.float32),
-                        slowprob_w5=v["lcms_slowprob_max_w5"][mort].astype(np.float32), flags=flags)
+                        slowprob_w5=v["lcms_slowprob_max_w5"][mort].astype(np.float32), flags=flags,
+                        acq_doy=doy[mort].astype(np.float32))
     print(f"mortality hectares (n_trees >= {a.min_trees:g}): {mort.sum():,}; missed by both products: "
           + ", ".join(f"{w} {np.mean(~fl[('either', w)][mort]):.1%}" for w in WINDOWS), flush=True)
     print(f"wrote {OUT}/{st}_by_trees.csv, {st}_mortality.npz", flush=True)

@@ -20,6 +20,8 @@ Outputs in _analysis/loss_compare/west/ (CSV for every figure; R: loss_compare_w
   west_terciles_landcover.csv      missed rate by tercile x dominant LCMS land cover (main window, >= 25 trees)
   west_terciles_conf50.csv         median conf>=0.5 share of missed vs flagged hectares per tercile (main window)
   west_by_trees.png, west_deciles_<index>_<scheme>.png, west_terciles_<index>_<scheme>.png, west_missed_map.png
+--season may_aug: only hectares flown May 1 - Aug 31 (NAIP acq_doy 121-243; growing season, to exclude
+leaf-off / senescent imagery); outputs in west/season_may_aug/ with the same names.
 Run through sbatch (loss_compare_west.sbatch); light enough for all states (a few million rows).
 """
 import argparse
@@ -31,6 +33,7 @@ import pandas as pd
 
 ROOT = "/scratch/rxv7nr/naip_pc"
 D = os.path.join(ROOT, "_analysis", "loss_compare", "west")
+OUTD, SEASON_NOTE = D, ""
 BOUND = os.path.join(ROOT, "_reference", "state_boundaries", "target_states_cb2025_5070.shp")
 REF = os.path.join(ROOT, "_merged", "hectares_merged_md1_clipped_watermasked_forest1985.tif")
 PRODUCTS = ["hansen", "lcms", "stress", "either"]
@@ -54,7 +57,7 @@ def lab(b):
     return f"≥{b[0]}" if not np.isfinite(b[1]) else f"{b[0]}–{b[1]}"
 
 
-def load():
+def load(season="all"):
     frames = []
     for f in sorted(glob.glob(os.path.join(D, "*_mortality.npz"))):
         z = np.load(f)
@@ -63,6 +66,10 @@ def load():
         df.insert(1, "year", int(z["year"]))
         frames.append(df)
     df = pd.concat(frames, ignore_index=True)
+    if season == "may_aug":
+        if "acq_doy" not in df:
+            raise SystemExit("acq_doy missing in the per-state tables: rerun loss_compare_state.py")
+        df = df[(df.acq_doy >= 121) & (df.acq_doy <= 243)].reset_index(drop=True)
     bits = df["flags"].to_numpy().astype(np.uint16)
     for i, p in enumerate(PRODUCTS):
         for j, w in enumerate(WINDOWS):
@@ -92,8 +99,13 @@ def groups(df, idx, k):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.parse_args()
-    df = load()
+    ap.add_argument("--season", choices=["all", "may_aug"], default="all")
+    a = ap.parse_args()
+    global OUTD, SEASON_NOTE
+    OUTD = D if a.season == "all" else os.path.join(D, "season_may_aug")
+    SEASON_NOTE = "" if a.season == "all" else "; only hectares flown May 1–Aug 31"
+    os.makedirs(OUTD, exist_ok=True)
+    df = load(a.season)
     states = sorted(df.state.unique())
     panels = states + (["All states"] if len(states) > 1 else [])
     sel = lambda s: df if s == "All states" else df[df.state == s]
@@ -103,11 +115,15 @@ def main():
     # by-trees: per state and pooled
     bt = pd.concat([pd.read_csv(f) for f in sorted(glob.glob(os.path.join(D, "*_by_trees.csv")))
                     if not os.path.basename(f).startswith("west_")])
+    if "season" in bt:
+        bt = bt[bt.season == a.season].drop(columns="season")
+    elif a.season != "all":
+        raise SystemExit("season column missing in the per-state by_trees tables: rerun loss_compare_state.py")
     allb = bt.groupby(["trees", "product", "window"], sort=False)[["hectares", "flagged"]].sum().reset_index()
     allb.insert(0, "state", "All states"); allb.insert(1, "year", -1)
     bt = pd.concat([bt, allb], ignore_index=True)
     bt["share_flagged"] = bt.flagged / bt.hectares.where(bt.hectares > 0)
-    bt.to_csv(os.path.join(D, "west_by_trees.csv"), index=False, float_format="%.5g")
+    bt.to_csv(os.path.join(OUTD, "west_by_trees.csv"), index=False, float_format="%.5g")
 
     dec_rows, ter_rows, lc_rows, cf_rows = [], [], [], []
     for idx, iname in INDICES.items():
@@ -155,10 +171,10 @@ def main():
                                         conf50_flagged=float(np.nanmedian(c[mk & ~miss])) if (mk & ~miss).any() else np.nan))
     dec, ter = pd.DataFrame(dec_rows), pd.DataFrame(ter_rows)
     lcd, cf = pd.DataFrame(lc_rows), pd.DataFrame(cf_rows)
-    dec.to_csv(os.path.join(D, "west_deciles.csv"), index=False, float_format="%.5g")
-    ter.to_csv(os.path.join(D, "west_terciles.csv"), index=False, float_format="%.5g")
-    lcd.to_csv(os.path.join(D, "west_terciles_landcover.csv"), index=False, float_format="%.5g")
-    cf.to_csv(os.path.join(D, "west_terciles_conf50.csv"), index=False, float_format="%.5g")
+    dec.to_csv(os.path.join(OUTD, "west_deciles.csv"), index=False, float_format="%.5g")
+    ter.to_csv(os.path.join(OUTD, "west_terciles.csv"), index=False, float_format="%.5g")
+    lcd.to_csv(os.path.join(OUTD, "west_terciles_landcover.csv"), index=False, float_format="%.5g")
+    cf.to_csv(os.path.join(OUTD, "west_terciles_conf50.csv"), index=False, float_format="%.5g")
 
     pd.set_option("display.width", 250)
     print(f"\nshare flagged by either product ({WNAME[MAIN]}), by dead trees per hectare:")
@@ -204,11 +220,11 @@ def style(ax):
 
 def finish(fig, title, sub, name, plt):
     fig.suptitle(title, x=0.01, ha="left", fontsize=12)
-    fig.text(0.01, 1 - 0.55 / fig.get_figheight(), sub, color=MUTED, fontsize=8.5)
+    fig.text(0.01, 1 - 0.55 / fig.get_figheight(), sub + SEASON_NOTE, color=MUTED, fontsize=8.5)
     fig.tight_layout(rect=(0, 0, 1, 1 - 0.8 / fig.get_figheight()))
-    fig.savefig(os.path.join(D, name), dpi=180, facecolor=SURF)
+    fig.savefig(os.path.join(OUTD, name), dpi=180, facecolor=SURF)
     plt.close(fig)
-    print("wrote", os.path.join(D, name), flush=True)
+    print("wrote", os.path.join(OUTD, name), flush=True)
 
 
 def ptitle(ax, s, df_year=None):
@@ -307,11 +323,11 @@ def plot_map(df, plt):
     fig.suptitle(f"NAIP mortality (≥ 25 dead trees/ha) not mapped as loss by Hansen GFC or LCMS, loss {WNAME[MAIN]}",
                  x=0.01, ha="left", fontsize=12)
     fig.text(0.01, 0.935, "Grey = 1 km cells with mortality hectares but none missed; states processed: "
-             + ", ".join(sorted(df.state.unique())), color=MUTED, fontsize=8.5)
+             + ", ".join(sorted(df.state.unique())) + SEASON_NOTE, color=MUTED, fontsize=8.5)
     fig.tight_layout(rect=(0, 0, 1, 0.93))
-    fig.savefig(os.path.join(D, "west_missed_map.png"), dpi=170, facecolor=SURF)
+    fig.savefig(os.path.join(OUTD, "west_missed_map.png"), dpi=170, facecolor=SURF)
     plt.close(fig)
-    print("wrote", os.path.join(D, "west_missed_map.png"), flush=True)
+    print("wrote", os.path.join(OUTD, "west_missed_map.png"), flush=True)
 
 
 if __name__ == "__main__":
