@@ -101,7 +101,8 @@ def main():
           flush=True)
 
     # by-trees: per state and pooled
-    bt = pd.concat([pd.read_csv(f) for f in sorted(glob.glob(os.path.join(D, "*_by_trees.csv")))])
+    bt = pd.concat([pd.read_csv(f) for f in sorted(glob.glob(os.path.join(D, "*_by_trees.csv")))
+                    if not os.path.basename(f).startswith("west_")])
     allb = bt.groupby(["trees", "product", "window"], sort=False)[["hectares", "flagged"]].sum().reset_index()
     allb.insert(0, "state", "All states"); allb.insert(1, "year", -1)
     bt = pd.concat([bt, allb], ignore_index=True)
