@@ -91,7 +91,7 @@ def main():
     bt = pd.DataFrame(rows)
     bt["share_flagged"] = bt.flagged / bt.hectares.where(bt.hectares > 0)
     bt.to_csv(os.path.join(OUT, f"{st}_by_trees.csv"), index=False, float_format="%.5g")
-    print(bt[bt.product == "either"].pivot_table(index="window", columns="trees", values="share_flagged", sort=False)
+    print(bt[bt["product"] == "either"].pivot_table(index="window", columns="trees", values="share_flagged", sort=False)
           [[lab(b) for b in BINS]].round(3).to_string(), flush=True)
 
     mort = n >= a.min_trees

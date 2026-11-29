@@ -63,9 +63,10 @@ def load():
         df.insert(1, "year", int(z["year"]))
         frames.append(df)
     df = pd.concat(frames, ignore_index=True)
+    bits = df["flags"].to_numpy().astype(np.uint16)
     for i, p in enumerate(PRODUCTS):
         for j, w in enumerate(WINDOWS):
-            df[f"f_{p}_{w}"] = ((df.flags >> (i * 3 + j)) & 1).astype(bool)
+            df[f"f_{p}_{w}"] = ((bits >> (i * 3 + j)) & 1).astype(bool)
     df["tb"] = pd.cut(df.n_trees, [24.5, 49.5, 99.5, np.inf], labels=[lab(b) for b in TB])
     return df
 
@@ -187,7 +188,7 @@ def main():
 def grid(n, plt, w=3.4, h=3.0):
     nc = min(n, 4)
     nr = -(-n // nc)
-    fig, axs = plt.subplots(nr, nc, figsize=(w * nc, h * nr + 0.9), sharey=True, squeeze=False, facecolor=SURF)
+    fig, axs = plt.subplots(nr, nc, figsize=(max(w * nc, 11), h * nr + 0.9), sharey=True, squeeze=False, facecolor=SURF)
     for ax in axs.flat[n:]:
         ax.set_visible(False)
     return fig, axs.flat
