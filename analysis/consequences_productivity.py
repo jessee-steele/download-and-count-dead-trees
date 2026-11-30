@@ -154,6 +154,11 @@ def main():
             print(f"\n{st} {idx}: {len(h):,} mortality hectares in {h.site.nunique()} sites")
             print(pd.concat(summ)[lambda d: (d.state == st) & (d["index"] == idx)].round(4).to_string(index=False), flush=True)
     traj, summ, dose = pd.concat(traj), pd.concat(summ), pd.concat(dose)
+    def order(d):
+        d = d.assign(_s=d.stratum.map(STRATA.index))
+        keys = [c for c in ("state", "index", "metric", "nirv_tercile", "_s", "year") if c in d]
+        return d.sort_values(keys, kind="stable").drop(columns="_s")
+    traj, summ, dose = order(traj), order(summ), order(dose)
     traj.to_csv(os.path.join(OUT, "trajectories.csv"), index=False, float_format="%.5g")
     summ.to_csv(os.path.join(OUT, "summary.csv"), index=False, float_format="%.5g")
     dose.to_csv(os.path.join(OUT, "dose_response.csv"), index=False, float_format="%.5g")
