@@ -135,6 +135,9 @@ def main():
     ap.add_argument("--state", required=True)
     ap.add_argument("--batch", type=int, default=250)
     ap.add_argument("--limit", type=int, default=0, help="Only the first N not-yet-fetched hectares (cost probe)")
+    ap.add_argument("--skip_landsat", action="store_true",
+                    help="Only biomass, ET and terrain (Landsat comes from Planetary Computer, consequences_landsat_pc.py); "
+                         "output ts_<ST>_nonlandsat.csv")
     a = ap.parse_args()
     import ee
     import pandas as pd
@@ -142,13 +145,15 @@ def main():
     nc.init_ee()
     st = a.state.upper()
     s = pd.read_csv(os.path.join(D, f"sample_{st}.csv"), usecols=["id", "x", "y", "block"])
-    out = os.path.join(D, f"ts_{st}.csv")
+    out = os.path.join(D, f"ts_{st}{'_nonlandsat' if a.skip_landsat else ''}.csv")
     done = set(pd.read_csv(out, usecols=["id"]).id) if os.path.exists(out) else set()
     s = s[~s.id.isin(done)]
     if a.limit:
         s = s.head(a.limit)
     print(f"{st}: {len(done):,} hectares already fetched; fetching {len(s):,}", flush=True)
     groups = build_groups(ee)
+    if a.skip_landsat:
+        groups = groups[-1:]
     names = [n for g in groups for n in g[0]]
     print(f"{len(names)} bands in {len(groups)} request groups", flush=True)
     proj = ee.Projection("EPSG:5070")
@@ -167,6 +172,8 @@ def main():
         region = ee.Geometry.Rectangle([float(g.x.min()) - 100, float(g.y.min()) - 100, float(g.x.max()) + 100,
                                         float(g.y.max()) + 100], proj, False)
         groups = build_groups(ee, region)
+        if a.skip_landsat:
+            groups = groups[-1:]
         ids, merged, ok = [], {i: {"id": i} for i in g.id}, True
         for gnames, gimg in groups:
             for attempt in range(6):
