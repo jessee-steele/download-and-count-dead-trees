@@ -16,6 +16,10 @@ Outputs in /scratch/rxv7nr/naip_pc/_analysis/or_timeseries:
   or_stable_nirv_by_level.png       one panel per NIRv level, mean line per group
   or_stable_nirv_by_level_sd.png    grid (rows NIRv level, columns group): mean +-1 SD / +-0.5 SD
   or_stable_nirv_by_level_pct.png   same grid: median, 25-75th and 10-90th percentile bands
+Options (outputs get a suffix, e.g. or_stable_nirv_by_level_forest1985_summer.csv; earlier runs are kept):
+  --forest_min 0.5   drop hectares whose NLCD 1985 forest share is < 0.5 or missing -> suffix _forest1985
+  --nirv_band summer use the summer NIRv of step 12 (median of clear Landsat observations 1 Jul - 31 Aug of
+                     each NAIP year) for both the stability test and the NIRv level -> suffix _summer
 --replot redraws from the CSV. R version: or_stable_nirv_by_level.R. Run through sbatch.
 """
 import argparse
@@ -25,6 +29,7 @@ import numpy as np
 
 D = "/scratch/rxv7nr/naip_pc/_analysis/or_timeseries"
 STACK = os.path.join(D, "or_stack_2012_2014_2016_2020_2022.tif")
+FOREST85 = "/scratch/rxv7nr/naip_pc/_merged/forest_frac_nlcd1985_grid_target_states_100m.tif"
 YEARS = [2012, 2014, 2016, 2020, 2022]
 LEVELS = ["High NIRv", "Medium NIRv", "Low NIRv"]
 INK, MUTED, GRID, SURF = "#1f1f1d", "#6b6b66", "#e4e3df", "#fcfcfb"
@@ -37,19 +42,43 @@ def main():
     ap.add_argument("--y1", type=int, default=2022)
     ap.add_argument("--nirv_margin", type=float, default=0.02)
     ap.add_argument("--tree_margin", type=float, default=5)
+    ap.add_argument("--forest_min", type=float, default=0, help="NLCD 1985 forest share; 0 = no mask")
+    ap.add_argument("--nirv_band", choices=["matched", "summer"], default="matched")
     ap.add_argument("--replot", action="store_true")
     a = ap.parse_args()
     import pandas as pd
-    csv = os.path.join(D, "or_stable_nirv_by_level.csv")
+    global OUT_PREFIX, NIRV_DESC, SCALE_NOTE
+    tag = ("_forest1985" if a.forest_min > 0 else "") + ("_summer" if a.nirv_band == "summer" else "")
+    csv = os.path.join(D, f"or_stable_nirv_by_level{tag}.csv")
+    OUT_PREFIX = os.path.join(D, f"or_stable_nirv_by_level{tag}")
+    NIRV_DESC = "peak-summer (Jul–Aug median)" if a.nirv_band == "summer" else "date-matched"
+    if a.forest_min > 0:
+        SCALE_NOTE = f"; hectares with NLCD 1985 forest ≥ {a.forest_min:g}"
     if not a.replot:
         import rasterio
         s = rasterio.open(STACK)
         d = list(s.descriptions)
         r = lambda b: s.read(d.index(b) + 1)
-        dv = r(f"nirv_matched_{a.y1}") - r(f"nirv_matched_{a.y0}")
-        stable = np.isfinite(dv) & (np.abs(dv) <= a.nirv_margin)
+        nb = a.nirv_band
+        dv = r(f"nirv_{nb}_{a.y1}") - r(f"nirv_{nb}_{a.y0}")
+        ok = np.isfinite(dv)
+        if a.forest_min > 0:
+            from rasterio.windows import from_bounds
+            with rasterio.open(FOREST85) as fs:
+                win = from_bounds(*s.bounds, transform=fs.transform).round_offsets().round_lengths()
+                ff = fs.read(1, window=win, boundless=True, fill_value=np.nan)
+            assert ff.shape == (s.height, s.width), ff.shape
+            before = int(ok.sum())
+            ok &= np.nan_to_num(ff, nan=-1) >= a.forest_min
+            print(f"NLCD 1985 forest >= {a.forest_min:g}: {int(ok.sum()):,} of {before:,} hectares kept", flush=True)
+        n0, n1 = r(f"n_trees_{a.y0}"), r(f"n_trees_{a.y1}")
+        quiet = ok & (n0 == 0) & (n1 == 0)
+        q = np.abs(dv[quiet])
+        print(f"NIRv ({nb}) noise, |change {a.y0}->{a.y1}| on {quiet.sum():,} hectares with 0 dead trees both years: "
+              f"p50 {np.percentile(q, 50):.4f}, p68 {np.percentile(q, 68):.4f}, p90 {np.percentile(q, 90):.4f}", flush=True)
+        stable = ok & (np.abs(dv) <= a.nirv_margin)
         n = {y: r(f"n_trees_{y}")[stable].astype(np.float64) for y in YEARS}
-        lvl_v = np.nanmean(np.stack([r(f"nirv_matched_{y}")[stable] for y in YEARS]), axis=0)
+        lvl_v = np.nanmean(np.stack([r(f"nirv_{nb}_{y}")[stable] for y in YEARS]), axis=0)
         q1, q2 = np.nanpercentile(lvl_v, [100 / 3, 200 / 3])
         lo, hi = float(np.nanmin(lvl_v)), float(np.nanmax(lvl_v))
         levels = {"High NIRv": (lvl_v > q2, q2, hi), "Medium NIRv": ((lvl_v > q1) & (lvl_v <= q2), q1, q2),
@@ -70,11 +99,12 @@ def main():
                                      mean=x.mean(), std=x.std(ddof=1), median=np.median(x),
                                      p10=np.percentile(x, 10), p25=np.percentile(x, 25), p75=np.percentile(x, 75),
                                      p90=np.percentile(x, 90), share_ge1=np.mean(x >= 1), share_ge50=np.mean(x >= 50),
-                                     total=x.sum(), nirv_mean=float(np.nanmean(lvl_v[m]))))
+                                     total=x.sum(), nirv_mean=float(np.nanmean(lvl_v[m])),
+                                     nirv_band=nb, forest_min=a.forest_min))
         df = pd.DataFrame(rows)
         df.to_csv(csv, index=False, float_format="%.6g")
         pd.set_option("display.width", 220)
-        print(f"stable matched NIRv {a.y0}->{a.y1}: {int(stable.sum()):,} hectares; tercile cut-points of mean NIRv "
+        print(f"stable {nb} NIRv {a.y0}->{a.y1}: {int(stable.sum()):,} hectares; tercile cut-points of mean NIRv "
               f"{q1:.4f}, {q2:.4f}", flush=True)
         print(df[["nirv_level", "group", "year", "hectares", "mean", "median", "p25", "p75", "p90"]]
               .round(2).to_string(index=False), flush=True)

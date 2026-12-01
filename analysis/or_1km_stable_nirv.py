@@ -127,7 +127,7 @@ def main():
                          "xtick.color": L.MUTED, "ytick.color": L.MUTED, "text.color": L.INK})
     L.OUT_PREFIX = os.path.join(OUT, f"or_1km_stable_nirv_by_level{a.tag}")
     L.UNIT, L.CELL = "km² cell", "km²"
-    L.NIRV_DESC = "peak-summer (Jul–Aug)" if a.nirv_band == "summer" else "date-matched"
+    L.NIRV_DESC = "peak-summer (Jul–Aug median)" if a.nirv_band == "summer" else "date-matched"
     L.SCALE_NOTE = (f"; dead-tree margin per km²; 1 km cells with ≥ {a.min_valid} valid hectares" +
                     (f"; hectares with NLCD 1985 forest ≥ {a.forest_min:g}" if a.forest_min > 0 else ""))
     L.plot_means(df, a, plt)

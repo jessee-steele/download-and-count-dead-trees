@@ -35,7 +35,7 @@ cell   <- if (is_1km) "km\u00b2" else "ha"              # count label
 tm_lab <- sub("^.*(\u00b1[0-9.]+).*$", "\\1", grep("stable \\(", unique(d$group), value = TRUE)[1])  # dead-tree margin
 prefix <- sub("\\.csv$", "", basename(csv))           # output file names follow the CSV
 title  <- sprintf("OR: dead trees on %ss with stable NIRv 2012\u20132022 by NIRv level", unit)
-nirv_desc <- if ("nirv_band" %in% names(d) && d$nirv_band[1] == "summer") "Peak-summer (Jul\u2013Aug)" else "Date-matched"
+nirv_desc <- if ("nirv_band" %in% names(d) && d$nirv_band[1] == "summer") "Peak-summer (Jul\u2013Aug median)" else "Date-matched"
 mask_note <- if ("forest_min" %in% names(d) && d$forest_min[1] > 0) sprintf("; hectares with NLCD 1985 forest \u2265 %g", d$forest_min[1]) else ""
 # ---------------------------------------------------------------------------------------
 
