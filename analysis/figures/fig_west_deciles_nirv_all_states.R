@@ -26,11 +26,12 @@ library(ggplot2)
 # =====================================================================================================
 
 # ---- files ------------------------------------------------------------------------------------------
-data_dir <- "/scratch/rxv7nr/naip_pc/_analysis/loss_compare/west"
+season   <- "may_aug"                 # "may_aug": only hectares flown May 1-Aug 31 (season_may_aug/); "all": every hectare
+data_dir <- file.path("/scratch/rxv7nr/naip_pc/_analysis/loss_compare/west", if (season == "may_aug") "season_may_aug" else "")
 csv_file <- file.path(data_dir, "west_deciles.csv")
 out_file <- file.path(data_dir, "fig_west_deciles_nirv_all_states.png")   # .png, .pdf, .svg or .tiff
 fig_w    <- 6                         # inches
-fig_h    <- 4.5
+fig_h    <- 4.7
 dpi      <- 300
 
 # ---- what to plot -----------------------------------------------------------------------------------
@@ -66,7 +67,8 @@ y_title  <- "Flagged by Hansen or LCMS (%)"
 # ---- titles -----------------------------------------------------------------------------------------
 title    <- "Mortality hectares flagged by a loss product, by NIRv"
 subtitle <- paste0("All western states; hectares with ≥ 25 NAIP dead trees; NIRv deciles of all states pooled\n",
-                   "Flagged = Hansen GFC or LCMS loss on ≥ 5% of the hectare, Y−10 to the NAIP year")
+                   "Flagged = Hansen GFC or LCMS loss on ≥ 5% of the hectare, Y−10 to the NAIP year",
+                   if (season == "may_aug") "\nOnly hectares with NAIP flown May 1–Aug 31" else "")
 # title <- NULL; subtitle <- NULL    # uncomment to drop them
 
 # ---- look -------------------------------------------------------------------------------------------
