@@ -133,3 +133,36 @@ grid_plot <- function(kind) {
 }
 save2(grid_plot("sd"),  paste0(prefix, "_sd_ggplot.png"),  14, 10)
 save2(grid_plot("pct"), paste0(prefix, "_pct_ggplot.png"), 14, 10)
+
+# ---- 4: pooled over NIRv levels (one panel); group lines semi-transparent, "All" solid ----------
+# Exact pooled mean = hectare-weighted mean of the per-level means (levels are disjoint).
+alpha_groups <- 0.45                             # transparency of the increased / stable / decreased lines
+pool <- do.call(rbind, lapply(split(d, list(d$group, d$year), drop = TRUE), function(x)
+  data.frame(group = x$group[1], grp_short = x$grp_short[1], year = x$year[1],
+             hectares = sum(x$hectares), mean = sum(x$mean * x$hectares) / sum(x$hectares))))
+pool$is_all <- grepl("^All", pool$group)
+pool$alpha  <- ifelse(pool$is_all, 1, alpha_groups)
+pend <- pool[pool$year == max(years), ]
+pend$lab <- sprintf("%s\n%s %s", pend$grp_short, format(pend$hectares, big.mark = ",", trim = TRUE), cell)
+pend <- pend[order(pend$mean), ]; pend$ylab <- pend$mean
+pgap <- max(pool$mean) * 0.07
+for (k in seq_len(nrow(pend))[-1]) pend$ylab[k] <- max(pend$ylab[k], pend$ylab[k - 1] + pgap)
+p4 <- ggplot(pool, aes(year, mean, colour = group, group = group)) +
+  geom_line(aes(linewidth = is_all, alpha = alpha)) +
+  geom_point(size = 2.9, stroke = 1.3, shape = 21, fill = NA, colour = "#fcfcfb") +
+  geom_point(aes(alpha = alpha), size = 2.3) +
+  geom_text(data = pend, aes(y = ylab, label = lab), hjust = 0, nudge_x = 0.4, size = 3, lineheight = 0.9,
+            colour = "#1f1f1d") +
+  coord_cartesian(clip = "off") +
+  scale_colour_manual(values = pal, guide = "none") +
+  scale_alpha_identity() +
+  scale_linewidth_manual(values = c(`TRUE` = 1.6, `FALSE` = 1.1), guide = "none") +
+  scale_x_continuous(breaks = years, labels = ifelse(years == 2014, "", years),
+                     expand = expansion(mult = c(0.03, 0.3))) +
+  scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.06))) +
+  labs(title = sprintf("OR: dead trees on %ss with stable NIRv 2012–2022", unit),
+       subtitle = paste0(nirv_desc, " NIRv change within ±0.02; lines split by dead-tree change 2012→2022 (",
+                         tm_lab, ")", if (nzchar(mask_note)) paste0(";\n", sub("^; ", "", mask_note)) else ""),
+       x = "NAIP year", y = paste("Mean dead trees per", unit)) +
+  theme_dv
+save2(p4, paste0(prefix, "_pooled_ggplot.png"), 8, 5.5)
