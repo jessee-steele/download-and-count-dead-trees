@@ -33,7 +33,8 @@ def main():
     import pandas as pd
     import rasterio
     from rasterio.windows import from_bounds
-    tag = ("_forest1985" if a.forest_min > 0 else "") + ("_summer" if a.nirv_band == "summer" else "")
+    tag = ("_forest1985" if a.forest_min > 0 else "") + ("_summer" if a.nirv_band == "summer" else "") + \
+        (f"_m{a.nirv_margin:g}".replace(".", "p") if a.nirv_margin != 0.02 else "")
     s = rasterio.open(L.STACK)
     d = list(s.descriptions)
     r = lambda b: s.read(d.index(b) + 1)
@@ -50,6 +51,23 @@ def main():
     dvo = dv[ok]
     n = {y: r(f"n_trees_{y}")[ok].astype(np.float64) for y in L.YEARS}
     dn = n[a.y1] - n[a.y0]
+    # distribution of the NIRv change, all hectares and hectares with no dead trees in either year
+    P = [1, 5, 10, 16, 25, 50, 75, 84, 90, 95, 99]
+    quiet = (n[a.y0] == 0) & (n[a.y1] == 0)
+    for name, x in (("all forest hectares", dvo), ("0 dead trees both years", dvo[quiet])):
+        q = np.percentile(x, P)
+        print(f"NIRv change {a.y0}->{a.y1}, {name} ({x.size:,} ha): mean {x.mean():+.4f}, SD {x.std():.4f}; "
+              + ", ".join(f"p{p} {v:+.3f}" for p, v in zip(P, q)), flush=True)
+        ax = np.abs(x)
+        print("   share with |change| <= " + ", ".join(f"{m:g}: {np.mean(ax <= m):.1%}" for m in
+                                                       (0.01, 0.02, 0.03, 0.04, 0.05, 0.075, 0.1)), flush=True)
+    print(f"dead-tree change by NIRv change bin ({a.y0}->{a.y1}; mean dead trees/ha change, hectares):", flush=True)
+    edges = [-np.inf, -0.1, -0.05, -0.03, -0.02, -0.01, 0.01, 0.02, 0.03, 0.05, 0.1, np.inf]
+    b = np.digitize(dvo, edges[1:-1])
+    for k in range(len(edges) - 1):
+        m = b == k
+        print(f"   {edges[k]:>+6.2f} .. {edges[k + 1]:>+6.2f}: {int(m.sum()):>9,} ha ({m.mean():5.1%}), "
+              f"dead-tree change {dn[m].mean():+6.2f}, increased (> +{tm:g}) {np.mean(dn[m] > tm):5.1%}", flush=True)
     classes = {"Stable NIRv": np.abs(dvo) <= vm, "Decreased NIRv": dvo < -vm, "Increased NIRv": dvo > vm}
     groups = {"All hectares": np.ones(dn.size, bool),
               f"Dead trees increased (> +{tm:g})": dn > tm,
