@@ -31,6 +31,7 @@ short  <- setNames(sub(" \\(.*$", "", groups), groups); short[grepl("^All", grou
 pal    <- setNames(c("#1f1f1d", "#e07b28", "#2a78d6", "#1a9e77"), groups)
 years  <- sort(unique(d$year))
 vm <- d$nirv_margin[1]; tm <- d$tree_margin[1]
+tm_lab <- if ("tree_rule" %in% names(d) && d$tree_rule[1] == "model") "beyond the 95% noise range, count-dependent" else paste0("\u00b1", tm)
 nirv_desc <- if (d$nirv_band[1] == "summer") "Peak-summer (Jul–Aug median)" else "Date-matched"
 
 # in-panel headers: class and rule
@@ -76,8 +77,9 @@ p <- ggplot(d, aes(year, mean, colour = group, group = group)) +
                      expand = expansion(mult = c(0.03, 0.5))) +
   scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, headroom))) +
   labs(title = "OR: dead trees on hectares by NIRv change 2012–2022",
-       subtitle = paste0(nirv_desc, " NIRv; lines split by dead-tree change 2012→2022 (±", tm, ")",
-                         if (d$forest_min[1] > 0) sprintf(";\nhectares with NLCD 1985 forest ≥ %g", d$forest_min[1]) else "",
+       subtitle = paste0(nirv_desc, " NIRv",
+                         if (d$forest_min[1] > 0) sprintf("; hectares with NLCD 1985 forest ≥ %g", d$forest_min[1]) else "",
+                         "\nLines: dead-tree change 2012→2022 (", tm_lab, ")",
                          "\nLabels: hectares (% of panel; All: % of all hectares)"),
        x = "NAIP year", y = "Mean dead trees per hectare") +
   theme_minimal(base_size = 10) +

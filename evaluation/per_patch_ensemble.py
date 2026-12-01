@@ -26,6 +26,9 @@ pipeline writes to its point files):
   ha_conf_median_mean, ha_conf_median_median mean / median of the per-cell median conf
   n_ha_with_points                           number of cells used
 All empty where the patch has no predicted points.
+Also writes per_ha_ensemble_md1_<d>m.csv: labelled and predicted points in each FULL 100 m x 100 m cell of each
+patch (patch-local cells; 2 x 2 per 256 m patch; cells with any no-data pixel are left out), the basis for the
+per-hectare count error used to set the dead-tree change margin (analysis/or_nirv_change_classes.py).
 Read-only use of ~/us-tree-detection-geo-share.
 """
 import os
@@ -66,8 +69,8 @@ preds = np.mean(np.stack([np.load(os.path.join(GEO, "saved_models", NAME.format(
                           for k in range(1, 6)]), axis=0)
 area_ha = np.count_nonzero(images[..., 0], axis=(1, 2)) / 10_000
 
-rows = []
-for name, gt, pred, area in zip(names, gts, preds, area_ha):
+rows, harows = [], []
+for name, gt, pred, area, img in zip(names, gts, preds, area_ha, images):
     gr, gc = np.where(gt > 0)
     gt_idx = np.stack([gr, gc], axis=-1)
     pr_idx, pr_conf = find_peaks(pred, method="peak", min_distance=MD, threshold_abs=PV, threshold_rel=None, h_value=0.2)
@@ -82,6 +85,14 @@ for name, gt, pred, area in zip(names, gts, preds, area_ha):
               "ha_conf_median_mean": cmed.mean(), "ha_conf_median_median": np.median(cmed),
               "n_ha_with_points": len(cm)}
     tp, fp, fn, _ = find_matching(gt_idx, pr_idx, MAXD)
+    H, W = gt.shape[:2]
+    for i in range(H // HA):
+        for j in range(W // HA):
+            if np.count_nonzero(img[i * HA:(i + 1) * HA, j * HA:(j + 1) * HA, 0]) < HA * HA:
+                continue
+            ing = (gr // HA == i) & (gc // HA == j)
+            inp = (pr_idx[:, 0] // HA == i) & (pr_idx[:, 1] // HA == j) if len(pr_idx) else np.zeros(0, bool)
+            harows.append({"patch": name, "cell": f"{i}_{j}", "actual": int(ing.sum()), "predicted": int(inp.sum())})
     m = re.match(r"image_\d+_([A-Z]{2})_(\d{4})", name)
     rows.append({
         "patch": name, "state": m.group(1) if m else "", "year": int(m.group(2)) if m else "",
@@ -99,6 +110,9 @@ for name, gt, pred, area in zip(names, gts, preds, area_ha):
 df = pd.DataFrame(rows)
 out = os.path.join(HERE, "per_patch_ensemble_md1.csv" if MAXD == 10 else f"per_patch_ensemble_md1_{MAXD:g}m.csv")
 df.to_csv(out, index=False, float_format="%.4f")
+ha_out = os.path.join(HERE, f"per_ha_ensemble_md1_{MAXD:g}m.csv")
+pd.DataFrame(harows).to_csv(ha_out, index=False)
+print(f"wrote {ha_out}: {len(harows)} full hectares")
 
 T = df[["tp", "fp", "fn"]].sum()
 P, R = T.tp / (T.tp + T.fp), T.tp / (T.tp + T.fn)
