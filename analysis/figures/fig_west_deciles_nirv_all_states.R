@@ -50,7 +50,7 @@ ring_size  <- 2.6                     # white ring around the dot (set equal to 
 ring_col   <- "#fcfcfb"
 
 # ---- labels: "end" = text at the end of each line, "legend" = legend box, "none" ---------------------
-label_mode      <- "end"
+label_mode      <- "legend"
 end_label_size  <- 2.8
 end_label_nudge <- 0.004              # NIRv units to the right of the last point
 end_label_gap   <- 4                  # minimum vertical spacing between end labels (percentage points)
