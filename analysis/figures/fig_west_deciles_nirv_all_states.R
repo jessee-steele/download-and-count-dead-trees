@@ -27,9 +27,11 @@ library(ggplot2)
 
 # ---- files ------------------------------------------------------------------------------------------
 season   <- "may_aug"                 # "may_aug": only hectares flown May 1-Aug 31 (season_may_aug/); "all": every hectare
+scheme   <- "state"                   # "state": deciles within each state, pooled (west_deciles_nirv_state.png)
+                                      # "west": fixed deciles of all states pooled (west_deciles_nirv_west.png)
 data_dir <- file.path("/scratch/rxv7nr/naip_pc/_analysis/loss_compare/west", if (season == "may_aug") "season_may_aug" else "")
 csv_file <- file.path(data_dir, "west_deciles.csv")
-out_file <- file.path(data_dir, "fig_west_deciles_nirv_all_states.png")   # .png, .pdf, .svg or .tiff
+out_file <- file.path(data_dir, paste0("fig_west_deciles_nirv_all_states", if (scheme == "state") "_state" else "", ".png"))   # .png, .pdf, .svg or .tiff
 fig_w    <- 6                         # inches
 fig_h    <- 4.7
 dpi      <- 300
@@ -37,7 +39,7 @@ dpi      <- 300
 # ---- what to plot -----------------------------------------------------------------------------------
 sel_state   <- "All states"           # or one state, e.g. "OR"
 sel_index   <- "NIRv"                 # "NIRv" or "SAVI"
-sel_scheme  <- "west"                 # "west" (pooled cut-points, as in the source figure) or "state"
+sel_scheme  <- scheme                # set at the top
 sel_window  <- "w10"                  # "w10", "w5" or "all"
 sel_product <- "either"               # "either", "hansen", "lcms" or "stress"
 
@@ -66,7 +68,8 @@ y_title  <- "Flagged by Hansen or LCMS (%)"
 
 # ---- titles -----------------------------------------------------------------------------------------
 title    <- "Mortality hectares flagged by a loss product, by NIRv"
-subtitle <- paste0("All western states; hectares with ≥ 25 NAIP dead trees; NIRv deciles of all states pooled\n",
+subtitle <- paste0("All western states; hectares with ≥ 25 NAIP dead trees; NIRv deciles ",
+                   if (scheme == "state") "within each state (pooled)" else "of all states pooled", "\n",
                    "Flagged = Hansen GFC or LCMS loss on ≥ 5% of the hectare, Y−10 to the NAIP year",
                    if (season == "may_aug") "\nOnly hectares with NAIP flown May 1–Aug 31" else "")
 # title <- NULL; subtitle <- NULL    # uncomment to drop them
