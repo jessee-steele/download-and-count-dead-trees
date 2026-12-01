@@ -3,7 +3,8 @@
 One-off analysis: sister of or_stable_nirv_by_level.py (pooled version). Oregon hectares split by NIRv change
 2012 -> 2022 into three classes, and within each the dead-tree trajectories by dead-tree change:
   NIRv class   Stable NIRv (|change| <= --nirv_margin), Decreased NIRv (< -margin), Increased NIRv (> +margin)
-  dead trees   All, increased, stable, decreased by the change y0 -> y1, per rule in --tree_rules:
+  dead trees   All, increased, stable, decreased by the change y0 -> y1, per rule in --tree_rules (default 'model';
+               method: analysis/METHODS_dead_tree_change.md):
                a number t = fixed margin (> +t, +-t, < -t dead trees/ha; files without suffix for t = 5, else _t<t>);
                'model' = statistically informed, count-dependent margin (_tmodel): a change is real when
                |change| > z * sqrt(2) * SD(n_mean), n_mean = (n_y0 + n_y1) / 2, SD(n) the
@@ -62,7 +63,7 @@ def main():
     ap.add_argument("--y0", type=int, default=2012)
     ap.add_argument("--y1", type=int, default=2022)
     ap.add_argument("--nirv_margin", type=float, default=0.03)
-    ap.add_argument("--tree_rules", default="5",
+    ap.add_argument("--tree_rules", default="model",
                     help="comma list of dead-tree change rules: numbers = fixed margins (dead trees/ha), 'model' = "
                          "beyond the 95 %% noise range of a change, z * sqrt(2) * SD(n_mean) from the test-set error model")
     ap.add_argument("--z", type=float, default=1.96)

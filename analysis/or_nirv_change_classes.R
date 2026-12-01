@@ -12,7 +12,7 @@
 library(ggplot2)
 
 args <- commandArgs(trailingOnly = TRUE)
-csv  <- if (length(args) >= 1) args[1] else "or_nirv_change_classes_forest1985_summer.csv"
+csv  <- if (length(args) >= 1) args[1] else "or_nirv_change_classes_forest1985_summer_m0p03_tmodel.csv"
 d    <- read.csv(csv, fileEncoding = "UTF-8", check.names = FALSE)
 out  <- file.path(dirname(normalizePath(csv)), sub("\\.csv$", "_ggplot.png", basename(csv)))
 
@@ -28,7 +28,10 @@ classes      <- c("Stable NIRv", "Decreased NIRv", "Increased NIRv")
 
 groups <- unique(d$group)
 short  <- setNames(sub(" \\(.*$", "", groups), groups); short[grepl("^All", groups)] <- "All"
-pal    <- setNames(c("#1f1f1d", "#e07b28", "#2a78d6", "#1a9e77"), groups)
+# colours by group: All ink, increased red, stable grey, decreased blue
+col_of <- function(g) ifelse(grepl("^All", g), "#1f1f1d", ifelse(grepl("increased", g), "#c8322b",
+                      ifelse(grepl("decreased", g), "#2a78d6", "#8a8a85")))
+pal    <- setNames(col_of(groups), groups)
 years  <- sort(unique(d$year))
 vm <- d$nirv_margin[1]; tm <- d$tree_margin[1]
 tm_lab <- if ("tree_rule" %in% names(d) && d$tree_rule[1] == "model") "beyond the 95% noise range, count-dependent" else paste0("\u00b1", tm)
