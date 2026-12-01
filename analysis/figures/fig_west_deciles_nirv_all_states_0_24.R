@@ -35,7 +35,7 @@ csv_file <- file.path(data_dir, "west_deciles.csv")
 low_file <- file.path(data_dir, "west_deciles_low.csv")   # 0-24 line; set to NULL to leave it out
 out_file <- file.path(data_dir, paste0("fig_west_deciles_nirv_all_states_0_24", if (scheme == "state") "_state" else "", ".png"))   # .png, .pdf, .svg or .tiff
 fig_w    <- 6                         # inches
-fig_h    <- 4.7
+fig_h    <- 4.9
 dpi      <- 300
 
 # ---- what to plot -----------------------------------------------------------------------------------
@@ -70,8 +70,8 @@ y_title  <- "Flagged by Hansen or LCMS (%)"
 
 # ---- titles -----------------------------------------------------------------------------------------
 title    <- "Hectares flagged by a loss product, by NIRv and dead trees"
-subtitle <- paste0("All western states, forest hectares; NIRv deciles of the hectares with ≥ 25 dead trees, ",
-                   if (scheme == "state") "within each state (pooled)" else "all states pooled", "\n",
+subtitle <- paste0("All western states, forest hectares; NIRv deciles cut on the hectares with ≥ 25 dead trees\n",
+                   if (scheme == "state") "(deciles within each state, then pooled)\n" else "(fixed deciles of all states pooled)\n",
                    "Flagged = Hansen GFC or LCMS loss on ≥ 5% of the hectare, Y−10 to the NAIP year",
                    if (season == "may_aug") "\nOnly hectares with NAIP flown May 1–Aug 31" else "")
 # title <- NULL; subtitle <- NULL    # uncomment to drop them
