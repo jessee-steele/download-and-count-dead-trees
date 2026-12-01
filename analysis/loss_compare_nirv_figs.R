@@ -1,9 +1,9 @@
 # ggplot2 version of loss_compare_nirv_figs.py: two single-panel figures from the Landsat forest-loss
 # comparison (loss_compare.py) for one loss window (default 2012-2022):
-#   loss_compare_<tag>_by_nirv_<window>_ggplot.png / .pdf
+#   loss_compare_<tag>_by_nirv_<window>_ggplot.png
 #       share of mortality hectares (>= 25 NAIP dead trees) flagged by Hansen GFC or LCMS loss, by
 #       summer-NIRv decile (x = decile median NIRv), one line per dead-tree bin
-#   loss_compare_<tag>_low_nirv_<window>_ggplot.png / .pdf
+#   loss_compare_<tag>_low_nirv_<window>_ggplot.png
 #       share missed by both products by NIRv tercile, bars per dead-tree bin
 #
 # Inputs (same folder by default; written by loss_compare.py):
@@ -44,7 +44,6 @@ theme_dv <- theme_minimal(base_size = 11) +
 save2 <- function(p, name) {
   f <- file.path(folder, name)
   ggsave(f, p, width = 7.5, height = 5, dpi = 200, bg = "#fcfcfb")
-  ggsave(sub("\\.png$", ".pdf", f), p, width = 7.5, height = 5, bg = "#fcfcfb", device = cairo_pdf)
   message("wrote ", f)
 }
 

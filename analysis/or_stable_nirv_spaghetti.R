@@ -5,7 +5,7 @@
 #
 # Input: or_stable_nirv_spaghetti.csv (same folder by default), long format:
 #   group, group_hectares, hectare_id, x, y (EPSG:5070 cell centre), year, n_trees, nirv_matched
-# Output: or_stable_nirv_spaghetti_ggplot.png / .pdf beside the CSV. Needs ggplot2.
+# Output: or_stable_nirv_spaghetti_ggplot.png beside the CSV. Needs ggplot2.
 #
 # Usage:  Rscript or_stable_nirv_spaghetti.R [path/to/or_stable_nirv_spaghetti.csv]
 
@@ -68,5 +68,4 @@ p <- p + if (sqrt_y) scale_y_sqrt(limits = c(0, NA), expand = expansion(mult = c
 
 png_out <- file.path(out_dir, "or_stable_nirv_spaghetti_ggplot.png")
 ggsave(png_out, p, width = 14, height = 4.8, dpi = 200, bg = "#fcfcfb")
-ggsave(sub("\\.png$", ".pdf", png_out), p, width = 14, height = 4.8, bg = "#fcfcfb", device = cairo_pdf)
 message("wrote ", png_out)

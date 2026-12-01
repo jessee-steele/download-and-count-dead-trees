@@ -8,7 +8,7 @@
 # Input: or_timeseries_counts.csv (same folder by default; written by or_timeseries_counts.py):
 #   population, year, hectares, total, mean, median, p10, p25, p75, p90
 #   population = "all hectares" or "hectares with >= 1 dead tree" (that year)
-# Output: png + pdf beside the CSV. Needs ggplot2.
+# Output: png beside the CSV. Needs ggplot2.
 #
 # Usage:  Rscript or_timeseries_counts.R [path/to/or_timeseries_counts.csv] [all|ge1]
 #         ge1 = charts 2 and 3 over hectares with >= 1 dead tree (file names end in _ge1)
@@ -49,7 +49,6 @@ x_years <- scale_x_continuous(breaks = years)
 save2 <- function(p, name) {
   f <- file.path(out_dir, paste0(name, ".png"))
   ggsave(f, p, width = width_in, height = height_in, dpi = 200, bg = "#fcfcfb")
-  ggsave(sub("\\.png$", ".pdf", f), p, width = width_in, height = height_in, bg = "#fcfcfb", device = cairo_pdf)
   message("wrote ", f)
 }
 

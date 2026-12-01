@@ -3,7 +3,7 @@
 #   west_by_trees.csv   state, year, trees, product, window, hectares, flagged, share_flagged
 #   west_deciles.csv    state, index, scheme, window, product, trees, decile, index_median, hectares, share_flagged
 #   west_terciles.csv   state, index, scheme, window, trees, tercile, cut_low_med, cut_med_high, hectares, missed
-# Outputs beside the CSVs (png + pdf):
+# Outputs beside the CSVs (png):
 #   west_by_trees_ggplot                    flagged share by dead-tree bin, one panel per state (+ All states)
 #   west_deciles_<index>_<scheme>_ggplot    flagged share by greenness decile, lines per dead-tree bin
 #   west_terciles_<index>_<scheme>_ggplot   missed rate by greenness tercile, bars per dead-tree bin
@@ -41,7 +41,6 @@ save2 <- function(p, name, n_panels) {
   h <- 2.6 * ceiling(n_panels / ncol_facets) + 1.6
   f <- file.path(folder, paste0(name, "_ggplot.png"))
   ggsave(f, p, width = 13, height = h, dpi = 180, bg = "#fcfcfb")
-  ggsave(sub("\\.png$", ".pdf", f), p, width = 13, height = h, bg = "#fcfcfb", device = cairo_pdf)
   message("wrote ", f)
 }
 panel_order <- function(s) { u <- unique(s); c(sort(setdiff(u, "All states")), intersect(u, "All states")) }

@@ -7,10 +7,10 @@
 #   share_ge50, total.
 #   (std = standard deviation across hectares, needed for the second figure)
 # Output beside the CSV:
-#   or_stable_nirv_trajectory_ggplot.png / .pdf      all groups in one panel (means)
-#   or_stable_nirv_trajectory_sd_ggplot.png / .pdf   one panel per group: mean, +-1 SD and +-0.5 SD
+#   or_stable_nirv_trajectory_ggplot.png      all groups in one panel (means)
+#   or_stable_nirv_trajectory_sd_ggplot.png   one panel per group: mean, +-1 SD and +-0.5 SD
 #                                                    bands (cut at 0 dead trees)
-#   or_stable_nirv_trajectory_pct_ggplot.png / .pdf  one panel per group: median, 25th-75th and
+#   or_stable_nirv_trajectory_pct_ggplot.png  one panel per group: median, 25th-75th and
 #                                                    10th-90th percentile bands
 # Needs: ggplot2 (dplyr-free on purpose; base R for data handling).
 #
@@ -78,7 +78,6 @@ p <- ggplot(d, aes(year, y, colour = group, group = group)) +
 
 png_out <- file.path(out_dir, "or_stable_nirv_trajectory_ggplot.png")
 ggsave(png_out, p, width = 8, height = 5.5, dpi = 200, bg = "#fcfcfb")
-ggsave(sub("\\.png$", ".pdf", png_out), p, width = 8, height = 5.5, bg = "#fcfcfb", device = cairo_pdf)
 message("wrote ", png_out)
 
 # ---- second figure: one panel per group with +-1 SD and +-0.5 SD bands --------------
@@ -118,7 +117,6 @@ if ("std" %in% names(d)) {
           plot.title.position = "plot")
   sd_out <- file.path(out_dir, "or_stable_nirv_trajectory_sd_ggplot.png")
   ggsave(sd_out, p_sd, width = 14, height = 4.8, dpi = 200, bg = "#fcfcfb")
-  ggsave(sub("\\.png$", ".pdf", sd_out), p_sd, width = 14, height = 4.8, bg = "#fcfcfb", device = cairo_pdf)
   message("wrote ", sd_out)
 } else {
   message("no 'std' column in the CSV: SD figure skipped")
@@ -140,7 +138,6 @@ if (exists("p_sd") && all(c("p10", "p25", "p75", "p90") %in% names(d))) {
                            "; dark band 25th\u201375th, light band 10th\u201390th percentile across hectares"))
   pct_out <- file.path(out_dir, "or_stable_nirv_trajectory_pct_ggplot.png")
   ggsave(pct_out, p_pct, width = 14, height = 4.8, dpi = 200, bg = "#fcfcfb")
-  ggsave(sub("\\.png$", ".pdf", pct_out), p_pct, width = 14, height = 4.8, bg = "#fcfcfb", device = cairo_pdf)
   message("wrote ", pct_out)
 } else {
   message("no p10/p25/p75/p90 columns in the CSV: percentile figure skipped")

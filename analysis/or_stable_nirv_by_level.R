@@ -7,9 +7,9 @@
 #   nirv_level, nirv_lo, nirv_hi, group, year, hectares, mean, std, median, p10, p25, p75, p90,
 #   share_ge1, share_ge50, total, nirv_mean
 # Output beside the CSV:
-#   or_stable_nirv_by_level_ggplot.png / .pdf      one panel per NIRv level, mean line per group
-#   or_stable_nirv_by_level_sd_ggplot.png / .pdf   grid (rows level, columns group): mean +-1 / +-0.5 SD
-#   or_stable_nirv_by_level_pct_ggplot.png / .pdf  same grid: median, 25-75th and 10-90th percentiles
+#   or_stable_nirv_by_level_ggplot.png      one panel per NIRv level, mean line per group
+#   or_stable_nirv_by_level_sd_ggplot.png   grid (rows level, columns group): mean +-1 / +-0.5 SD
+#   or_stable_nirv_by_level_pct_ggplot.png  same grid: median, 25-75th and 10-90th percentiles
 # Needs: ggplot2.
 #
 # Usage:  Rscript or_stable_nirv_by_level.R [path/to/or_stable_nirv_by_level.csv]
@@ -64,7 +64,6 @@ x_scale <- scale_x_continuous(breaks = years, labels = ifelse(years == 2014, "",
 save2 <- function(p, name, w, h) {
   f <- file.path(out_dir, name)
   ggsave(f, p, width = w, height = h, dpi = 200, bg = "#fcfcfb")
-  ggsave(sub("\\.png$", ".pdf", f), p, width = w, height = h, bg = "#fcfcfb", device = cairo_pdf)
   message("wrote ", f)
 }
 ha_lab <- function(x) {   # "n ha" label per panel, from the first year's row
