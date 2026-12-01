@@ -36,6 +36,7 @@ tm_lab <- sub("^.*(\u00b1[0-9.]+).*$", "\\1", grep("stable \\(", unique(d$group)
 prefix <- sub("\\.csv$", "", basename(csv))           # output file names follow the CSV
 title  <- sprintf("OR: dead trees on %ss with stable NIRv 2012\u20132022 by NIRv level", unit)
 nirv_desc <- if ("nirv_band" %in% names(d) && d$nirv_band[1] == "summer") "Peak-summer (Jul\u2013Aug median)" else "Date-matched"
+vm_lab <- if ("nirv_margin" %in% names(d)) format(d$nirv_margin[1]) else "0.02"
 mask_note <- if ("forest_min" %in% names(d) && d$forest_min[1] > 0) sprintf("; hectares with NLCD 1985 forest \u2265 %g", d$forest_min[1]) else ""
 # ---------------------------------------------------------------------------------------
 
@@ -95,7 +96,7 @@ p1 <- ggplot(d, aes(year, mean, colour = group, group = group)) +
                      expand = expansion(mult = c(0.03, 0.45))) +
   scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.06))) +
   labs(title = title,
-       subtitle = paste0(nirv_desc, " NIRv change within ±0.02; NIRv level = terciles of mean NIRv over the five years; lines split by dead-tree change 2012→2022", mask_note),
+       subtitle = paste0(nirv_desc, " NIRv change within ±", vm_lab, "; NIRv level = terciles of mean NIRv over the five years; lines split by dead-tree change 2012→2022", mask_note),
        x = "NAIP year", y = paste("Mean dead trees per", unit)) +
   theme_dv
 save2(p1, paste0(prefix, "_ggplot.png"), 14, 5)
@@ -160,7 +161,7 @@ p4 <- ggplot(pool, aes(year, mean, colour = group, group = group)) +
                      expand = expansion(mult = c(0.03, 0.3))) +
   scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.06))) +
   labs(title = sprintf("OR: dead trees on %ss with stable NIRv 2012–2022", unit),
-       subtitle = paste0(nirv_desc, " NIRv change within ±0.02; lines split by dead-tree change 2012→2022 (",
+       subtitle = paste0(nirv_desc, " NIRv change within ±", vm_lab, "; lines split by dead-tree change 2012→2022 (",
                          tm_lab, ")", if (nzchar(mask_note)) paste0(";\n", sub("^; ", "", mask_note)) else ""),
        x = "NAIP year", y = paste("Mean dead trees per", unit)) +
   theme_dv

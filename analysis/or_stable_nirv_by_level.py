@@ -16,7 +16,10 @@ Outputs in /scratch/rxv7nr/naip_pc/_analysis/or_timeseries:
   or_stable_nirv_by_level.png       one panel per NIRv level, mean line per group
   or_stable_nirv_by_level_sd.png    grid (rows NIRv level, columns group): mean +-1 SD / +-0.5 SD
   or_stable_nirv_by_level_pct.png   same grid: median, 25-75th and 10-90th percentile bands
-Options (outputs get a suffix, e.g. or_stable_nirv_by_level_forest1985_summer.csv; earlier runs are kept):
+Default NIRv margin 0.03 (68 % of hectares with no dead trees in 2012 and 2022 change by <= 0.03 at 1 ha;
+or_nirv_change_classes.py prints the distribution). Outputs carry the margin, e.g. _m0p03 (files without it
+are earlier 0.02 runs).
+Options (outputs get a suffix, e.g. or_stable_nirv_by_level_forest1985_summer_m0p03.csv; earlier runs are kept):
   --forest_min 0.5   drop hectares whose NLCD 1985 forest share is < 0.5 or missing -> suffix _forest1985
   --nirv_band summer use the summer NIRv of step 12 (median of clear Landsat observations 1 Jul - 31 Aug of
                      each NAIP year) for both the stability test and the NIRv level -> suffix _summer
@@ -40,7 +43,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--y0", type=int, default=2012)
     ap.add_argument("--y1", type=int, default=2022)
-    ap.add_argument("--nirv_margin", type=float, default=0.02)
+    ap.add_argument("--nirv_margin", type=float, default=0.03)
     ap.add_argument("--tree_margin", type=float, default=5)
     ap.add_argument("--forest_min", type=float, default=0, help="NLCD 1985 forest share; 0 = no mask")
     ap.add_argument("--nirv_band", choices=["matched", "summer"], default="matched")
@@ -48,7 +51,8 @@ def main():
     a = ap.parse_args()
     import pandas as pd
     global OUT_PREFIX, NIRV_DESC, SCALE_NOTE
-    tag = ("_forest1985" if a.forest_min > 0 else "") + ("_summer" if a.nirv_band == "summer" else "")
+    tag = ("_forest1985" if a.forest_min > 0 else "") + ("_summer" if a.nirv_band == "summer" else "") + \
+        f"_m{a.nirv_margin:g}".replace(".", "p")
     csv = os.path.join(D, f"or_stable_nirv_by_level{tag}.csv")
     OUT_PREFIX = os.path.join(D, f"or_stable_nirv_by_level{tag}")
     NIRV_DESC = "peak-summer (Jul–Aug median)" if a.nirv_band == "summer" else "date-matched"
@@ -100,7 +104,7 @@ def main():
                                      p10=np.percentile(x, 10), p25=np.percentile(x, 25), p75=np.percentile(x, 75),
                                      p90=np.percentile(x, 90), share_ge1=np.mean(x >= 1), share_ge50=np.mean(x >= 50),
                                      total=x.sum(), nirv_mean=float(np.nanmean(lvl_v[m])),
-                                     nirv_band=nb, forest_min=a.forest_min))
+                                     nirv_band=nb, forest_min=a.forest_min, nirv_margin=a.nirv_margin))
         df = pd.DataFrame(rows)
         df.to_csv(csv, index=False, float_format="%.6g")
         pd.set_option("display.width", 220)
