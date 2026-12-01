@@ -1,5 +1,5 @@
 # ggplot2 version of or_stable_nirv_by_level.py: dead trees per hectare by NAIP year on Oregon
-# hectares whose date-matched Landsat NIRv stayed within +-0.02 from 2012 to 2022, split by NIRv
+# hectares whose Landsat NIRv (date-matched, or peak-summer if the CSV says so) stayed within +-0.02 from 2012 to 2022, split by NIRv
 # level (terciles of each hectare's mean NIRv over the five years) and by dead-tree change
 # 2012 -> 2022 (All, increased > +5, stable +-5, decreased < -5).
 #
@@ -35,6 +35,8 @@ cell   <- if (is_1km) "km\u00b2" else "ha"              # count label
 tm_lab <- sub("^.*(\u00b1[0-9.]+).*$", "\\1", grep("stable \\(", unique(d$group), value = TRUE)[1])  # dead-tree margin
 prefix <- sub("\\.csv$", "", basename(csv))           # output file names follow the CSV
 title  <- sprintf("OR: dead trees on %ss with stable NIRv 2012\u20132022 by NIRv level", unit)
+nirv_desc <- if ("nirv_band" %in% names(d) && d$nirv_band[1] == "summer") "Peak-summer (Jul\u2013Aug)" else "Date-matched"
+mask_note <- if ("forest_min" %in% names(d) && d$forest_min[1] > 0) sprintf("; hectares with NLCD 1985 forest \u2265 %g", d$forest_min[1]) else ""
 # ---------------------------------------------------------------------------------------
 
 lv_lab <- sapply(levels_order, function(l) {
@@ -94,7 +96,7 @@ p1 <- ggplot(d, aes(year, mean, colour = group, group = group)) +
                      expand = expansion(mult = c(0.03, 0.45))) +
   scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.06))) +
   labs(title = title,
-       subtitle = "Date-matched NIRv change within ±0.02; NIRv level = terciles of mean NIRv over the five years; lines split by dead-tree change 2012→2022",
+       subtitle = paste0(nirv_desc, " NIRv change within ±0.02; NIRv level = terciles of mean NIRv over the five years; lines split by dead-tree change 2012→2022", mask_note),
        x = "NAIP year", y = paste("Mean dead trees per", unit)) +
   theme_dv
 save2(p1, paste0(prefix, "_ggplot.png"), 14, 5)
@@ -125,7 +127,7 @@ grid_plot <- function(kind) {
     scale_fill_manual(values = pal, guide = "none") +
     x_scale +
     scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.08))) +
-    labs(title = title, subtitle = paste0("Rows: NIRv level; columns: dead-tree change 2012→2022 (", tm_lab, if (is_1km) " per km\u00b2" else "", "); ", what),
+    labs(title = title, subtitle = paste0("Rows: ", tolower(nirv_desc), " NIRv level; columns: dead-tree change 2012→2022 (", tm_lab, if (is_1km) " per km\u00b2" else "", "); ", what, mask_note),
          x = "NAIP year", y = paste("Dead trees per", unit)) +
     theme_dv
 }

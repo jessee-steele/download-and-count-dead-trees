@@ -19,6 +19,13 @@ Outputs in /scratch/rxv7nr/naip_pc/_analysis/or_timeseries_1km:
   or_stack_1km.tif                  n_km2_<y>, nirv_<y> per year, n_valid_ha
   or_1km_stable_nirv_by_level.csv   same columns as or_stable_nirv_by_level.csv (hectares = 1 km cells)
   or_1km_stable_nirv_by_level.png, _sd.png, _pct.png
+Options (outputs get a suffix, e.g. or_1km_stable_nirv_by_level_forest1985_summer.csv, so earlier runs are kept):
+  --forest_min 0.5   drop hectares whose NLCD 1985 forest share (FOREST85) is < 0.5 or missing, before the 1 km
+                     aggregation (same rule as the merged *_forest1985 maps) -> suffix _forest1985
+  --nirv_band summer peak-summer NIRv (Landsat 1 Jul - 31 Aug of each NAIP year, step 12) instead of the NIRv
+                     matched to the NAIP flight date (+-16 / 32 days) -> suffix _summer
+Also prints the NIRv noise at 1 km (|change y0 -> y1| on cells with < 10 dead trees/km2 both years), the
+basis for --nirv_margin.
 --replot redraws from the CSV. R: or_stable_nirv_by_level.R works on this CSV too. Run through sbatch.
 """
 import argparse
@@ -34,6 +41,7 @@ STACK = "/scratch/rxv7nr/naip_pc/_analysis/or_timeseries/or_stack_2012_2014_2016
 OUT = "/scratch/rxv7nr/naip_pc/_analysis/or_timeseries_1km"
 YEARS = L.YEARS
 K = 10   # hectares per 1 km side
+FOREST85 = "/scratch/rxv7nr/naip_pc/_merged/forest_frac_nlcd1985_grid_target_states_100m.tif"
 
 
 def main():
@@ -43,11 +51,14 @@ def main():
     ap.add_argument("--nirv_margin", type=float, default=0.02)
     ap.add_argument("--tree_margin", type=float, default=50, help="Dead trees per km2")
     ap.add_argument("--min_valid", type=int, default=75)
+    ap.add_argument("--forest_min", type=float, default=0, help="NLCD 1985 forest share; 0 = no mask")
+    ap.add_argument("--nirv_band", choices=["matched", "summer"], default="matched")
     ap.add_argument("--replot", action="store_true")
     a = ap.parse_args()
     os.makedirs(OUT, exist_ok=True)
     import pandas as pd
-    csv = os.path.join(OUT, "or_1km_stable_nirv_by_level.csv")
+    a.tag = ("_forest1985" if a.forest_min > 0 else "") + ("_summer" if a.nirv_band == "summer" else "")
+    csv = os.path.join(OUT, f"or_1km_stable_nirv_by_level{a.tag}.csv")
     if not a.replot:
         n, v, nvalid, transform = build_1km(a)
         nkm = {y: n[i] for i, y in enumerate(YEARS)}
@@ -58,6 +69,11 @@ def main():
         dv = nirv[a.y1] - nirv[a.y0]
         dn = nkm[a.y1] - nkm[a.y0]
         ok = keep & np.isfinite(dv)
+        quiet = ok & (nkm[a.y0] < 10) & (nkm[a.y1] < 10)
+        print(f"NIRv ({a.nirv_band}) noise, |change {a.y0}->{a.y1}| on {int(quiet.sum()):,} cells with < 10 dead "
+              f"trees/km2 both years: p50 {np.percentile(np.abs(dv[quiet]), 50):.4f}, "
+              f"p68 {np.percentile(np.abs(dv[quiet]), 68):.4f}, p90 {np.percentile(np.abs(dv[quiet]), 90):.4f}",
+              flush=True)
         matrix(dn[ok], dv[ok], a)
         stable = ok & (np.abs(dv) <= a.nirv_margin)
         print(f"\nstable NIRv cells: {int(stable.sum()):,} ({stable.sum() / ok.sum():.1%})", flush=True)
@@ -91,7 +107,8 @@ def main():
                                      median=np.nanmedian(x), p10=np.nanpercentile(x, 10), p25=np.nanpercentile(x, 25),
                                      p75=np.nanpercentile(x, 75), p90=np.nanpercentile(x, 90),
                                      share_ge1=np.mean(x >= 1), share_ge50=np.mean(x >= 50), total=np.nansum(x),
-                                     nirv_mean=float(np.nanmean(lvl_v[m])) if m.any() else np.nan))
+                                     nirv_mean=float(np.nanmean(lvl_v[m])) if m.any() else np.nan,
+                                     nirv_band=a.nirv_band, forest_min=a.forest_min))
         df = pd.DataFrame(rows)
         df.to_csv(csv, index=False, float_format="%.6g")
         pd.set_option("display.width", 220)
@@ -108,9 +125,11 @@ def main():
     import matplotlib.pyplot as plt
     plt.rcParams.update({"font.size": 10, "axes.edgecolor": L.MUTED, "axes.labelcolor": L.INK,
                          "xtick.color": L.MUTED, "ytick.color": L.MUTED, "text.color": L.INK})
-    L.OUT_PREFIX = os.path.join(OUT, "or_1km_stable_nirv_by_level")
+    L.OUT_PREFIX = os.path.join(OUT, f"or_1km_stable_nirv_by_level{a.tag}")
     L.UNIT, L.CELL = "km² cell", "km²"
-    L.SCALE_NOTE = f"; dead-tree margin per km²; 1 km cells with ≥ {a.min_valid} valid hectares"
+    L.NIRV_DESC = "peak-summer (Jul–Aug)" if a.nirv_band == "summer" else "date-matched"
+    L.SCALE_NOTE = (f"; dead-tree margin per km²; 1 km cells with ≥ {a.min_valid} valid hectares" +
+                    (f"; hectares with NLCD 1985 forest ≥ {a.forest_min:g}" if a.forest_min > 0 else ""))
     L.plot_means(df, a, plt)
     L.plot_grid(df, a, plt, "sd")
     L.plot_grid(df, a, plt, "pct")
@@ -135,6 +154,15 @@ def build_1km(a):
 
     nraw = [pad(r(f"n_trees_{y}")) for y in YEARS]
     valid = np.all([np.isfinite(x) for x in nraw], axis=0)
+    if a.forest_min > 0:
+        from rasterio.windows import from_bounds
+        with rasterio.open(FOREST85) as fs:
+            win = from_bounds(*s.bounds, transform=fs.transform).round_offsets().round_lengths()
+            ff = fs.read(1, window=win, boundless=True, fill_value=np.nan)
+        assert ff.shape == (s.height, s.width), ff.shape
+        before = int(valid.sum())
+        valid &= np.nan_to_num(pad(ff), nan=-1) >= a.forest_min
+        print(f"NLCD 1985 forest >= {a.forest_min:g}: {int(valid.sum()):,} of {before:,} valid hectares kept", flush=True)
     blk = lambda arr: arr.reshape(H2 // K, K, W2 // K, K)
     nvalid = blk(valid.astype(np.float32)).sum(axis=(1, 3))
     n, v = [], []
@@ -142,7 +170,7 @@ def build_1km(a):
         x = np.where(valid, nraw[i], np.nan)
         with np.errstate(invalid="ignore"):
             n.append(np.nanmean(blk(x), axis=(1, 3)) * 100)
-            vv = np.where(valid, pad(r(f"nirv_matched_{y}")), np.nan)
+            vv = np.where(valid, pad(r(f"nirv_{a.nirv_band}_{y}")), np.nan)
             cnt = blk(np.isfinite(vv).astype(np.float32)).sum(axis=(1, 3))
             m = np.nanmean(blk(vv), axis=(1, 3))
         v.append(np.where(cnt >= 0.5 * nvalid, m, np.nan))
@@ -150,14 +178,15 @@ def build_1km(a):
     tf = from_origin(X0, Y1, 1000, 1000)
     prof = dict(driver="GTiff", width=W2 // K, height=H2 // K, count=2 * len(YEARS) + 1, dtype="float32",
                 crs="EPSG:5070", transform=tf, nodata=np.nan, compress="deflate", predictor=3)
-    with rasterio.open(os.path.join(OUT, "or_stack_1km.tif"), "w", **prof) as o:
+    stack_out = os.path.join(OUT, f"or_stack_1km{a.tag}.tif")
+    with rasterio.open(stack_out, "w", **prof) as o:
         k = 1
         for i, y in enumerate(YEARS):
             o.write(n[i].astype(np.float32), k); o.set_band_description(k, f"n_km2_{y}"); k += 1
         for i, y in enumerate(YEARS):
             o.write(v[i].astype(np.float32), k); o.set_band_description(k, f"nirv_{y}"); k += 1
         o.write(nvalid.astype(np.float32), k); o.set_band_description(k, "n_valid_ha")
-    print(f"wrote {os.path.join(OUT, 'or_stack_1km.tif')} ({W2 // K} x {H2 // K})", flush=True)
+    print(f"wrote {stack_out} ({W2 // K} x {H2 // K})", flush=True)
     return n, v, nvalid, tf
 
 
@@ -165,7 +194,7 @@ def matrix(dn, dv, a):
     tm, vm = a.tree_margin, a.nirv_margin
     tr = {"increase": dn > tm, "stable": np.abs(dn) <= tm, "decrease": dn < -tm}
     nv = {"NIRv increase": dv > vm, "NIRv no change": np.abs(dv) <= vm, "NIRv decrease": dv < -vm}
-    print(f"\n3x3 matrix, 1 km cells, {a.y0} -> {a.y1}: dead trees (±{tm:g}/km²) x matched NIRv (±{vm:g}); "
+    print(f"\n3x3 matrix, 1 km cells, {a.y0} -> {a.y1}: dead trees (±{tm:g}/km²) x {a.nirv_band} NIRv (±{vm:g}); "
           f"count (row %)", flush=True)
     print(f"{'':<22}" + "".join(f"{c:>24}" for c in nv) + f"{'total':>12}", flush=True)
     for t, tmask in tr.items():

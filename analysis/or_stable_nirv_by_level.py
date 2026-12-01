@@ -94,6 +94,7 @@ OUT_PREFIX = os.path.join(D, "or_stable_nirv_by_level")
 UNIT = "hectare"         # y-axis "dead trees per <UNIT>"
 CELL = "ha"              # count label in panels
 SCALE_NOTE = ""          # appended to the subtitle
+NIRV_DESC = "date-matched"  # which Landsat NIRv
 
 
 def short(g):
@@ -137,7 +138,7 @@ def plot_means(df, a, plt):
         ax.set_title(level_label(sl), loc="left", fontsize=10.5, fontweight="bold")
     axs[0].set_ylabel(f"Mean dead trees per {UNIT}")
     fig.suptitle(f"OR: dead trees on {UNIT}s with stable NIRv {a.y0}–{a.y1}, by NIRv level", x=0.01, ha="left", fontsize=12)
-    fig.text(0.01, 0.905, f"Date-matched NIRv change within ±{a.nirv_margin:g}; NIRv level = terciles of each {UNIT}'s mean "
+    fig.text(0.01, 0.905, f"{NIRV_DESC[0].upper() + NIRV_DESC[1:]} NIRv change within ±{a.nirv_margin:g}; NIRv level = terciles of each {UNIT}'s mean "
              f"NIRv over the five years; lines split by dead-tree change {a.y0}→{a.y1}{SCALE_NOTE}", color=MUTED, fontsize=8.5)
     fig.tight_layout(rect=(0, 0, 1, 0.9))
     png = OUT_PREFIX + ".png"
@@ -178,7 +179,7 @@ def plot_grid(df, a, plt, kind):
     axs[0, 0].legend(frameon=False, loc="upper left", fontsize=8)
     what = "mean ± 1 SD and ± 0.5 SD" if kind == "sd" else "median with 25th–75th and 10th–90th percentile bands"
     fig.suptitle(f"OR: dead trees on {UNIT}s with stable NIRv {a.y0}–{a.y1} by NIRv level, {what}", x=0.01, ha="left", fontsize=12)
-    fig.text(0.01, 0.953, f"Rows: terciles of each {UNIT}'s mean date-matched NIRv (change within ±{a.nirv_margin:g}); "
+    fig.text(0.01, 0.953, f"Rows: terciles of each {UNIT}'s mean {NIRV_DESC} NIRv (change within ±{a.nirv_margin:g}); "
              f"columns: dead-tree change {a.y0}→{a.y1} (±{a.tree_margin:g})" +
              (f"; SD across {UNIT}s, bands cut at 0" if kind == "sd" else f"; percentiles across {UNIT}s") + SCALE_NOTE,
              color=MUTED, fontsize=8.5)
