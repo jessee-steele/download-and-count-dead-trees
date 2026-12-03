@@ -6,8 +6,10 @@ plus matched Landsat NIRv/SAVI per hectare. Everything in this folder is part of
 one-off diagnostics live in `../../analysis/`, legacy code in `../../legacy/`.
 
 All heavy work runs through `sbatch` (Rivanna rule: nothing heavy on the login node).
-Settings: `pipeline_config.sh` (account, partitions, environments, data root
-`/scratch/rxv7nr/naip_pc`, log root `../../logs/pc/<ST_YEAR>/`). State-years: `targets.csv`.
+Settings: `pipeline_config.sh` (partitions, environments, data root `$NAIP_ROOT`, default
+`/scratch/$USER/naip_pc`, log root `../../logs/pc/<ST_YEAR>/`); your own values (allocation, data root,
+...) go in `pipeline_config.local.sh` (copy `pipeline_config.local.example.sh`). State-years: `targets.csv`
+(see `targets.example.csv`). Setup, environments, model weights and which steps you need: `../../README.md`.
 Entry point: `./submit.sh` (run it without arguments for help).
 
 ## Steps and order
@@ -18,6 +20,7 @@ Entry point: `./submit.sh` (run it without arguments for help).
 | 00 | `00_list_years.py` | — | `./submit.sh years ST` (light query) | printed |
 | 00 | `00_get_state_boundaries.py` | `state_boundaries.sbatch` | `./submit.sh boundaries` | `_reference/state_boundaries/target_states_cb<year>*.shp` |
 | 1 | `01_build_manifest.py` | `manifest.sbatch` | `./submit.sh run` / `manifest ST YEAR` | `<ST_YEAR>/manifest.csv` |
+| 1b | `01b_manifest_from_tiles.py` | `manifest_local.sbatch` | `./submit.sh local ST YEAR DIR` (tiles you already have; replaces 00-3, then chains 5-7) | `<ST_YEAR>/manifest.csv`, `tiles/` (links), `manifest_rejected.csv` |
 | 2 | `02_download_tiles.py` | `download.sbatch` (array), `redo_failed_downloads.sbatch` | `run` / `download ST YEAR` | `<ST_YEAR>/tiles/*.tif` (1 m), `ledger/` |
 | 3 | `03_verify_downloads.py` | `verify.sbatch` | chained after 2 | `<ST_YEAR>/status.csv`, `failed_tiles.txt` |
 | 4 | `04_status.py` | — | `./submit.sh status` | printed |
@@ -43,8 +46,8 @@ product after the state-years are complete; step 10 needs the state boundaries (
 ./submit.sh boundary                              # 10  -> _merged/hectares_merged_md1_clipped.tif
 ./submit.sh coarse                                # 11  -> _1km / _5km / _10km
 ./submit.sh merge --product landsat_vi            # 9   Landsat
-./submit.sh boundary --input /scratch/rxv7nr/naip_pc/_merged/landsat_vi_merged.tif
-./submit.sh coarse --input /scratch/rxv7nr/naip_pc/_merged/landsat_vi_merged_clipped.tif
+./submit.sh boundary --input $NAIP_ROOT/_merged/landsat_vi_merged.tif
+./submit.sh coarse --input $NAIP_ROOT/_merged/landsat_vi_merged_clipped.tif
 ```
 (The numbers reflect the order the steps were written in; 12 runs before 9-11 for Landsat.)
 Steps 9-11 are generic: any map on the 100 m hectare grid with named bands works; step 11 sums
@@ -54,12 +57,12 @@ automatic for maps without an `n_trees` band).
 ## Shared code and settings
 - `pc_common.py` — paths, manifest loading, tile validation (incl. NIR-only zeros rule), ledgers.
 - `pipeline_config.sh` — account, partitions, environments, concurrency, data and log roots.
-- `models/spe500/` — frozen copies of the 5 ensemble weights (`SHA256SUMS` checked by step 5);
-  model code in `../../inference/` (unchanged copy of `~/us-tree-detection-geo-share`).
-- Environments: `envs/naip_pc` (`$PYTHON`; pinned in `requirements.lock.txt`) for steps 1-3, 12
-  and `redo_failed_downloads`; `envs/naip` (`$EE_PYTHON`, Earth Engine) for the NLCD export;
-  `~/conda-envs/tree-detection-py311` (`$INF_PYTHON`, read-only) for steps 5-11 and the state
-  boundaries.
+- `models/spe500/` (or `$MODELS_DIR`) — the 5 ensemble weights (`best.weights.h5`, not in git;
+  `SHA256SUMS` checked by step 5); model code in `../../inference/` (unchanged copy of the
+  tree-detection project's code).
+- Environments (recipes and `setup_envs.sh` in `../../envs/`): `envs/naip_pc` (`$PYTHON`) for steps
+  1-4, 12 and `redo_failed_downloads`; `envs/naip` (`$EE_PYTHON`, Earth Engine) for the NLCD export;
+  `envs/tree_detection` (`$INF_PYTHON`) for steps 5-11, 13, 14 and the state boundaries.
 
 ## Key settings (decided during the 2026 run; details in the script docstrings)
 - Resampling to 1 m: point-sampled bilinear (matches the Earth Engine training patches).

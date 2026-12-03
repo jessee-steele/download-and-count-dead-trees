@@ -1,0 +1,6 @@
+# State-years for "./submit.sh run" (copy to targets.csv, or pass the file: ./submit.sh run my_targets.csv)
+# One STATE,YEAR per line; '#' starts a comment. Planetary Computer has NAIP from 2010;
+# check which years exist for a state with:  ./submit.sh years OR
+state,year
+OR,2022
+WA,2023

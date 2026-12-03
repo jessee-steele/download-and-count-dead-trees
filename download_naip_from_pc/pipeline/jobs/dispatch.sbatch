@@ -10,6 +10,8 @@
 # listed state-year that now has a manifest. Requires: TARGETS
 
 set -euo pipefail
-source "$HOME/download-and-count-dead-trees/download_naip_from_pc/pipeline/pipeline_config.sh"
+CFG="${PIPELINE_DIR:-${SLURM_SUBMIT_DIR:-.}}/pipeline_config.sh"   # PIPELINE_DIR is exported by submit.sh
+[ -f "$CFG" ] || { echo "pipeline_config.sh not found ($CFG): submit through submit.sh, or sbatch from the pipeline folder"; exit 1; }
+source "$CFG"
 echo "PC dispatch for $TARGETS on $(hostname) at $(date)"
 "$PIPELINE_DIR/submit.sh" run "$TARGETS" --downloads-only

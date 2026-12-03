@@ -8,7 +8,9 @@
 # Step 9: merge per-state maps (dead-tree hectares, or Landsat VI with --product landsat_vi; newest year per state) into one map.
 # Usage: sbatch --account=... --partition=standard --output=... jobs/merge.sbatch [extra 09_merge_states.py args]
 set -euo pipefail
-source "$HOME/download-and-count-dead-trees/download_naip_from_pc/pipeline/pipeline_config.sh"
+CFG="${PIPELINE_DIR:-${SLURM_SUBMIT_DIR:-.}}/pipeline_config.sh"   # PIPELINE_DIR is exported by submit.sh
+[ -f "$CFG" ] || { echo "pipeline_config.sh not found ($CFG): submit through submit.sh, or sbatch from the pipeline folder"; exit 1; }
+source "$CFG"
 module purge
 module load $INF_MODULES
 export PYTHONNOUSERSITE=1

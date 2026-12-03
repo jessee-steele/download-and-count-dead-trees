@@ -30,10 +30,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pc_common as pc  # noqa: E402
 
-SERVICE_ACCOUNT = "hpc-access@naip-dead-trees.iam.gserviceaccount.com"
-EE_PROJECT = "naip-dead-trees"
-DEFAULT_KEY = os.path.expanduser(
-    "~/download-and-count-dead-trees/download_naip_from_gee/keys/naip-dead-trees-aa5ecf5f7939.json")
+# Earth Engine credentials: EE_PROJECT, EE_SERVICE_ACCOUNT, EE_KEY in pipeline_config.local.sh
+SERVICE_ACCOUNT = os.environ.get("EE_SERVICE_ACCOUNT", "")
+EE_PROJECT = os.environ.get("EE_PROJECT", "")
+DEFAULT_KEY = os.path.expanduser(os.environ.get("EE_KEY", ""))
 BUFFER_M = 10_000
 
 
@@ -51,6 +51,8 @@ def main():
     if a.nlcd_year != 2008 and a.product != "landcover":
         sys.exit("--nlcd_year other than 2008 is only for --product landcover")
 
+    if not (SERVICE_ACCOUNT and EE_PROJECT and a.key_path):
+        sys.exit("Set EE_PROJECT, EE_SERVICE_ACCOUNT and EE_KEY in pipeline_config.local.sh (Earth Engine credentials)")
     import ee
     import geemap
     ee.Initialize(ee.ServiceAccountCredentials(SERVICE_ACCOUNT, a.key_path), project=EE_PROJECT)

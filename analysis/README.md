@@ -1,5 +1,10 @@
 # One-off analyses and troubleshooting (NOT part of the reproducible workflow)
 
+> **Not portable as-is.** Most scripts read and write the author's data under `/scratch/rxv7nr/naip_pc`
+> and some job files name the author's allocation. To rerun one, change those paths (usually constants
+> near the top, or the `--root` option) and submit with your own `--account`. Kept as a record of how
+> the pipeline's settings were chosen and of the figures' methods.
+
 Diagnostics written while building and checking the Planetary Computer pipeline
 (`download_naip_from_pc/pipeline/`). Nothing in the workflow imports or runs these. Most read the
 pipeline's outputs on /scratch and print results; job logs (`*.out`) and a few result CSVs/PNGs

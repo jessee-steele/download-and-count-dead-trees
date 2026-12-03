@@ -8,7 +8,9 @@
 # Step 10: clip a hectare map (default: the step-9 merge) to the dissolved target-state boundary.
 # Usage: sbatch --account=... --partition=standard --output=... jobs/clip_boundary.sbatch [extra 10_clip_to_boundary.py args]
 set -euo pipefail
-source "$HOME/download-and-count-dead-trees/download_naip_from_pc/pipeline/pipeline_config.sh"
+CFG="${PIPELINE_DIR:-${SLURM_SUBMIT_DIR:-.}}/pipeline_config.sh"   # PIPELINE_DIR is exported by submit.sh
+[ -f "$CFG" ] || { echo "pipeline_config.sh not found ($CFG): submit through submit.sh, or sbatch from the pipeline folder"; exit 1; }
+source "$CFG"
 module purge
 module load $INF_MODULES
 export PYTHONNOUSERSITE=1

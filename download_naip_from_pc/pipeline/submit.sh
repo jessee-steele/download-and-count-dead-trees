@@ -22,6 +22,11 @@
 #   ./submit.sh hectares ST YEAR                  step 7: dead trees per 100 m cell (EPSG:5070)
 #   ./submit.sh confstats ST YEAR                 step 8 (draft, not chained): per-cell confidence
 #                                                 statistics, run after step 7 is complete
+# Tiles you already have (instead of steps 00-3; see 01b_manifest_from_tiles.py for the requirements):
+#   ./submit.sh local ST YEAR DIR [--dates CSV] [--recursive] [--overwrite]
+#                                                 step 1b: manifest + links from the GeoTIFFs in DIR,
+#                                                 then steps 5 -> 6 -> 7 (chained)
+#   ./submit.sh downstream ST YEAR                steps 5 -> 6 -> 7 for what is still needed
 # Landsat and multi-state post-processing (see README.md for the order):
 #   ./submit.sh landsat [THROTTLE] ST_YEAR [...]  step 12: Landsat NIRv/SAVI per hectare (array + merge
 #                                                 per state-year, chained; default THROTTLE 32)
@@ -47,8 +52,9 @@ set -euo pipefail
 SELF="$(readlink -f "$0")"
 source "$(dirname "$SELF")/pipeline_config.sh"
 P=$JOB_PREFIX
+[ -n "$ACCOUNT" ] || { echo "ACCOUNT is not set: copy pipeline_config.local.example.sh to pipeline_config.local.sh and set your allocation"; exit 1; }
 
-usage() { sed -n '2,43p' "$SELF"; exit 1; }
+usage() { sed -n '2,49p' "$SELF"; exit 1; }
 [ $# -ge 1 ] || usage
 STEP=$1; shift
 
@@ -261,6 +267,33 @@ case "$STEP" in
       fi
     fi
     echo "Check progress: $SELF status $TFILE"
+    ;;
+
+  local)
+    [ $# -ge 3 ] || usage
+    ST=${1^^}; YR=$2; DIR=$(readlink -f "$3"); shift 3
+    check_st_year "$ST" "$YR" || exit 1
+    [ -d "$DIR" ] || { echo "Not a folder: $3"; exit 1; }
+    [ -x "$PYTHON" ] || { echo "Python env missing: $PYTHON (see envs/README.md)"; exit 1; }
+    [ -x "$INF_PYTHON" ] || { echo "Inference env missing: $INF_PYTHON (see envs/README.md)"; exit 1; }
+    if [ -f "$(manifest_of "$ST" "$YR")" ] && [[ " $* " != *" --overwrite "* ]]; then
+      echo "Manifest already exists: $(manifest_of "$ST" "$YR")"
+      echo "  run the remaining steps with:  $SELF downstream $ST $YR   (or pass --overwrite to rebuild it)"; exit 1
+    fi
+    JID=$(sbatch "${COMMON[@]}" --job-name="${P}_manifest_local_${ST}_${YR}" \
+          --output="$(logdir_of "${ST}_${YR}")/%x_%j.out" \
+          --export=ALL,STATE="$ST",YEAR="$YR",TILES_DIR="$DIR",LOCAL_ARGS="$*" "$PIPELINE_DIR/jobs/manifest_local.sbatch")
+    echo "Submitted local-tile manifest job $JID for $ST $YR from $DIR; it submits steps 5 -> 6 -> 7 when done."
+    echo "Log: $LOG_ROOT/${ST}_${YR}/${P}_manifest_local_${ST}_${YR}_${JID}.out   Progress: $SELF status"
+    ;;
+
+  downstream)
+    [ $# -ge 2 ] || usage
+    ST=${1^^}; YR=$2
+    check_st_year "$ST" "$YR" || exit 1
+    [ -f "$(manifest_of "$ST" "$YR")" ] || { echo "No manifest: $(manifest_of "$ST" "$YR")"; exit 1; }
+    [ -x "$INF_PYTHON" ] || { echo "Inference env missing: $INF_PYTHON"; exit 1; }
+    echo "$ST $YR: $(submit_downstream "$ST" "$YR")"
     ;;
 
   inference)

@@ -4,7 +4,7 @@ Shared helpers for the Planetary Computer (PC) NAIP state-year pipeline.
 Mirrors download_naip_from_gee/pipeline/naip_common.py but is a separate copy on
 purpose: nothing here is imported by, or changes, the Earth Engine pipeline.
 
-Directory layout for one state-year (root defaults to /scratch/rxv7nr/naip_pc):
+Directory layout for one state-year (root: $NAIP_ROOT from pipeline_config.sh, else /scratch/$USER/naip_pc):
     <root>/<ST>_<YEAR>/
         manifest.csv          every PC NAIP item for the state-year, with NLCD 2008 forest stats
         manifest_meta.txt     parameters used to build the manifest
@@ -36,7 +36,7 @@ WATER_CLASSES = [11]           # NLCD Open Water (12 = perennial ice/snow, 95 = 
 MASK_FOREST, MASK_OTHER, MASK_NODATA = 2, 1, 0         # values in the exported mask
 NON_CONUS = {"AK", "HI", "PR", "VI", "GU", "AS", "MP"}
 
-DEFAULT_ROOT = "/scratch/rxv7nr/naip_pc"
+DEFAULT_ROOT = os.environ.get("NAIP_ROOT") or os.path.join("/scratch", os.environ.get("USER", ""), "naip_pc")
 
 
 def now_utc():

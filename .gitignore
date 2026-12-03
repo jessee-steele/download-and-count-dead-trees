@@ -26,11 +26,14 @@ env_naip/
 *.err
 .DS_Store
 
-# pipeline python environment
-envs/
+# pipeline python environments (built by envs/setup_envs.sh; the recipes in envs/ are tracked)
+envs/*/
 
 # model weights (copied, not versioned; checksums in models/*/SHA256SUMS)
 *.h5
 
 # job logs of the pipeline and analyses (logs/pc/<ST_YEAR>/, logs/pc/_merged/, ...)
 logs/
+
+# personal pipeline settings
+download_naip_from_pc/pipeline/pipeline_config.local.sh

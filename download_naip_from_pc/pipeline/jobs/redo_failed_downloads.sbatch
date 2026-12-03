@@ -11,7 +11,9 @@
 # Usage: sbatch --account=... --partition=standard --output=... jobs/redo_failed_downloads.sbatch ST YEAR
 set -euo pipefail
 ST=$1; YR=$2
-source "$HOME/download-and-count-dead-trees/download_naip_from_pc/pipeline/pipeline_config.sh"
+CFG="${PIPELINE_DIR:-${SLURM_SUBMIT_DIR:-.}}/pipeline_config.sh"   # PIPELINE_DIR is exported by submit.sh
+[ -f "$CFG" ] || { echo "pipeline_config.sh not found ($CFG): submit through submit.sh, or sbatch from the pipeline folder"; exit 1; }
+source "$CFG"
 module purge; module load $MODULES
 D="$NAIP_ROOT/${ST}_${YR}"
 CHUNKS=$("$PYTHON" - "$D" <<'PY'

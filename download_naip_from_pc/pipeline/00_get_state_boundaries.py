@@ -12,7 +12,7 @@ boundaries are clipped to the shoreline, so coastal states (CA, OR, WA) do not i
 ocean; --source tiger uses the TIGER/Line legal boundaries (tl_<year>_us_state), which do.
 All states come from that one national file, so they share one year and edition.
 
-Outputs in --out_dir (default /scratch/rxv7nr/naip_pc/_reference/state_boundaries):
+Outputs in --out_dir (default $NAIP_ROOT/_reference/state_boundaries):
   <stem>.shp            one polygon per state (STATEFP, STUSPS, NAME, cb_year), NAD83 (EPSG:4269)
   <stem>_5070.shp       the same in EPSG:5070 (the hectare grid's CRS)
   <stem>_dissolved_5070.shp   all states merged into one outline, EPSG:5070
@@ -131,7 +131,8 @@ def borders(g, merged, year):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--targets", default=os.path.join(HERE, "targets.csv"))
-    ap.add_argument("--out_dir", default="/scratch/rxv7nr/naip_pc/_reference/state_boundaries")
+    ap.add_argument("--out_dir", default=os.path.join(os.environ.get("NAIP_ROOT") or
+                    os.path.join("/scratch", os.environ.get("USER", ""), "naip_pc"), "_reference", "state_boundaries"))
     ap.add_argument("--source", choices=["cb", "tiger"], default="cb")
     ap.add_argument("--resolution", choices=["500k", "5m", "20m"], default="500k", help="cb only")
     ap.add_argument("--year", type=int, default=0, help="Census year (default: newest published)")

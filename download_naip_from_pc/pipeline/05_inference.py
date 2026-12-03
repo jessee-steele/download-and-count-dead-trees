@@ -19,8 +19,9 @@ logged as "not_downloaded" and skipped. For each tile:
   4. the point file is checked (readable, same CRS as the tile) and moved to
      inference/points/<sid>.gpkg; the averaged heatmap is deleted (unless --keep_heatmap).
 Every outcome is appended to inference/ledger/chunk_<N>.csv. Rerunning a chunk is safe.
-Runs in ~/conda-envs/tree-detection-py311 (read-only use). Model weights are frozen copies
-in models/spe500/ (beside this script), checked against models/spe500/SHA256SUMS first.
+Runs in the inference env ($INF_PYTHON, envs/tree_detection.requirements.txt). Model weights:
+$MODELS_DIR/<model>/best.weights.h5 (default models/spe500/ beside this script), checked against
+the SHA256SUMS file in that folder first.
 """
 
 import argparse

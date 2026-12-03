@@ -9,7 +9,9 @@
 # Requires: STATE, YEAR, CHUNK_SIZE (passed with --export by submit.sh)
 
 set -euo pipefail
-source "$HOME/download-and-count-dead-trees/download_naip_from_pc/pipeline/pipeline_config.sh"
+CFG="${PIPELINE_DIR:-${SLURM_SUBMIT_DIR:-.}}/pipeline_config.sh"   # PIPELINE_DIR is exported by submit.sh
+[ -f "$CFG" ] || { echo "pipeline_config.sh not found ($CFG): submit through submit.sh, or sbatch from the pipeline folder"; exit 1; }
+source "$CFG"
 module purge
 module load $MODULES
 
